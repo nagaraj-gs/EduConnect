@@ -1,18 +1,20 @@
 import React, { useState } from 'react';
 
+interface TutorProfile {
+  subjects: string[];
+  languages: string[];
+  experience: string;
+  availability: {
+    [key: string]: {
+      start: string;
+      end: string;
+    }[];
+  };
+}
+
 interface TutorProfileFormProps {
-  initialProfile: {
-    subjects: string[];
-    languages: string[];
-    experience: string;
-    availability: {
-      [key: string]: {
-        start: string;
-        end: string;
-      }[];
-    };
-  } | null;
-  onSubmit: (profile: any) => void;
+  initialProfile: TutorProfile | null;
+  onSubmit: (profile: TutorProfile) => void;
 }
 
 const TutorProfileForm: React.FC<TutorProfileFormProps> = ({ initialProfile, onSubmit }) => {
