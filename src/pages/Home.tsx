@@ -1,6 +1,6 @@
 import { motion } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, BookOpen, Network, Users, FileText, Award, Lightbulb, Target } from 'lucide-react';
+import { ArrowRight, Award, Lightbulb, Target } from 'lucide-react';
 import { Button } from '../components/ui/Button';
 import { ModuleCard } from '../components/features/ModuleCard';
 import { modules, mockUsers } from '../data/mockData';

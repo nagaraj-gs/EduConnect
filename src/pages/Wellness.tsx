@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
+import { postAI } from '../lib/ai';
 
 const moodOptions = ["Very Low", "Low", "Neutral", "Good", "Very Good"];
 const stressOptions = ["None", "Mild", "Moderate", "High", "Very High"];
@@ -15,15 +16,10 @@ export default function Wellness() {
     setLoading(true);
     setSuggestions('');
     try {
-      const prompt = `The user is feeling ${mood} mood and ${stress} stress level. Provide quick mindfulness exercises or break activities tailored to this state to help improve mental well-being. Keep suggestions short and practical.`;
-      const { GoogleGenerativeAI } = await import('@google/generative-ai');
-      const genAI = new GoogleGenerativeAI('AIzaSyBif5c4kQOeJKpo-aRNQva86h1ldss_ggE');
-      const model = genAI.getGenerativeModel({ model: 'gemini-2.0-flash' });
-      const result = await model.generateContent(prompt);
-      const response = await result.response;
-      setSuggestions(response.text());
-    } catch (err) {
-      setSuggestions('Failed to get suggestions.');
+      const result = await postAI<{ suggestions: string }>('wellness-suggestions', { mood, stress });
+      setSuggestions(result.suggestions);
+    } catch (error) {
+      setSuggestions(error instanceof Error ? error.message : 'Failed to get suggestions.');
     } finally {
       setLoading(false);
     }

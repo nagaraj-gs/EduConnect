@@ -5,7 +5,7 @@ import { BookOpen, Mail, Lock, User, ArrowLeft } from 'lucide-react';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
-import { UserRole } from '../lib/auth';
+import { useAuth, UserRole } from '../lib/auth';
 import { z } from 'zod';
 
 const registerSchema = z.object({
@@ -24,6 +24,7 @@ const registerSchema = z.object({
 
 export function Register() {
   const navigate = useNavigate();
+  const register = useAuth(state => state.register);
   const [selectedRole, setSelectedRole] = useState<UserRole>('student');
   const [formData, setFormData] = useState({
     name: '',
@@ -42,8 +43,16 @@ export function Register() {
     try {
       registerSchema.parse(formData);
       
-      // In a real app, this would make an API call to register the user
-      await new Promise(resolve => setTimeout(resolve, 1500)); // Simulate API call
+      const registered = await register(
+        formData.name,
+        formData.email,
+        formData.password,
+        selectedRole,
+      );
+      if (!registered) {
+        setErrors({ email: 'An account with this email already exists.' });
+        return;
+      }
       
       // Redirect to login page after successful registration
       navigate('/auth', { 
@@ -60,6 +69,9 @@ export function Register() {
           }
         });
         setErrors(newErrors);
+      } else {
+        console.error('Registration failed:', err);
+        setErrors({ email: 'Registration failed. Please try again.' });
       }
     } finally {
       setIsLoading(false);

@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 
 interface TutoringSessionProps {
   sessionId: string;
@@ -87,7 +87,7 @@ const TutoringSession = ({
               {subject} Tutoring Session
             </h2>
             <p className="text-sm text-gray-600 dark:text-gray-400">
-              Session ID: {sessionId}
+              Session ID: {sessionId} | Student: {studentId}
             </p>
           </div>
           <button

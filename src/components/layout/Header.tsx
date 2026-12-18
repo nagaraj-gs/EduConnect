@@ -9,6 +9,7 @@ import { Notifications } from '../ui/Notifications';
 
 const studentNavigation = [
   { name: 'Home', href: '/' },
+  { name: 'Dashboard', href: '/dashboard' },
   { name: 'EduBridge', href: '/edubridge' },
   { name: 'MindMap Master', href: '/mindmap' },
   { name: 'StudyBuddy', href: '/studybuddy' },

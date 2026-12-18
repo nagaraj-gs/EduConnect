@@ -1,4 +1,4 @@
-import { Calendar, Clock, MapPin, Video } from 'lucide-react';
+import { Calendar, Clock, Video } from 'lucide-react';
 import { TutorSession, User } from '../../types';
 import { Card, CardContent } from '../ui/Card';
 import { Badge } from '../ui/Badge';
@@ -11,9 +11,11 @@ interface SessionCardProps {
   tutor: User;
   student: User;
   currentUserId: string;
+  onJoin: () => void;
+  onReschedule: () => void;
 }
 
-export function SessionCard({ session, tutor, student, currentUserId }: SessionCardProps) {
+export function SessionCard({ session, tutor, student, currentUserId, onJoin, onReschedule }: SessionCardProps) {
   const isStudent = currentUserId === student.id;
   
   // Ensure we have a valid Date object
@@ -29,6 +31,8 @@ export function SessionCard({ session, tutor, student, currentUserId }: SessionC
   
   const getStatusBadge = () => {
     switch (session.status) {
+      case 'requested':
+        return <Badge variant="secondary">Request pending</Badge>;
       case 'scheduled':
         return <Badge variant="primary">Scheduled</Badge>;
       case 'completed':
@@ -82,11 +86,11 @@ export function SessionCard({ session, tutor, student, currentUserId }: SessionC
         
         {session.status === 'scheduled' && (
           <div className="mt-4 flex space-x-2">
-            <Button variant="primary">
+            <Button variant="primary" onClick={onJoin}>
               <Video className="h-4 w-4 mr-2" />
               Join Session
             </Button>
-            <Button variant="outline">Reschedule</Button>
+            <Button variant="outline" onClick={onReschedule}>Reschedule</Button>
           </div>
         )}
         

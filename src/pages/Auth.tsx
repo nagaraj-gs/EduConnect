@@ -31,7 +31,7 @@ export function Auth() {
       } else {
         setError('Invalid email or password');
       }
-    } catch (err) {
+    } catch {
       setError('An error occurred. Please try again.');
     } finally {
       setIsLoading(false);
@@ -80,8 +80,8 @@ export function Auth() {
                     variant={selectedRole === role ? 'primary' : 'outline'}
                     onClick={() => {
                       setSelectedRole(role);
-                      setEmail(`${role === 'student' ? 'anu' : role === 'tutor' ? 'dinesh' : 'rogan'}@edu.com`);
-                      setPassword(`${role === 'student' ? 'anu' : role === 'tutor' ? 'dinesh' : 'rogan'}@8892`);
+                      setEmail(role === 'student' ? 'student@demo.com' : `${role === 'tutor' ? 'dinesh' : 'rogan'}@edu.com`);
+                      setPassword(role === 'student' ? 'Demo@123' : `${role === 'tutor' ? 'dinesh' : 'rogan'}@8892`);
                     }}
                     className="w-full capitalize"
                   >

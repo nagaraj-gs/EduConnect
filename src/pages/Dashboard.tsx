@@ -1,45 +1,91 @@
 import { useState } from 'react';
-import { motion } from 'framer-motion';
+import { useNavigate } from 'react-router-dom';
 import { 
   BookOpen, Brain, Users, Star, MessageSquare, Mic, 
-  Upload, BarChart2, Search, Filter, ChevronDown,
-  Network, FileText, Calendar, Clock, Video
+  Upload, BarChart2, Network, FileText, Calendar, Video, Plus
 } from 'lucide-react';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
 import { Badge } from '../components/ui/Badge';
 import { Avatar } from '../components/ui/Avatar';
+import { mockUsers } from '../data/mockData';
 import { useAuth } from '../lib/auth';
-import { mockUsers, mockTutorSessions, mockStudyGroups, mockNotes, mockNoteSummaries } from '../data/mockData';
+import { getNoteSummaries, getStudyGroups, getStudyNotes, getTutorSessions } from '../lib/studyData';
+import { postAI } from '../lib/ai';
+import { toast } from 'react-hot-toast';
+
+type SpeechRecognitionLike = {
+  lang: string;
+  interimResults: boolean;
+  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+};
 
 export function Dashboard() {
+  const navigate = useNavigate();
   const { user } = useAuth();
-  const [searchQuery, setSearchQuery] = useState('');
+  const [notes] = useState(getStudyNotes);
+  const [noteSummaries] = useState(getNoteSummaries);
+  const [tutorSessions] = useState(getTutorSessions);
+  const [studyGroups] = useState(getStudyGroups);
   const [isRecording, setIsRecording] = useState(false);
   const [aiQuestion, setAiQuestion] = useState('');
+  const [aiAnswer, setAiAnswer] = useState('');
+  const [isAskingAI, setIsAskingAI] = useState(false);
   
   // Get user's recent activity
-  const recentSessions = mockTutorSessions
+  const recentSessions = tutorSessions
     .filter(session => session.studentId === user?.id || session.tutorId === user?.id)
     .slice(0, 3);
     
-  const userGroups = mockStudyGroups
-    .filter(group => group.members.includes(user?.id!) || group.ownerId === user?.id)
+  const userGroups = studyGroups
+    .filter(group => user?.id !== undefined && (group.members.includes(user.id) || group.ownerId === user.id))
     .slice(0, 3);
     
-  const userNotes = mockNotes
+  const userNotes = notes
     .filter(note => note.userId === user?.id)
     .slice(0, 3);
 
-  const handleAskAI = () => {
-    // Implement AI question handling
-    console.log('Asking AI:', aiQuestion);
+  const handleAskAI = async () => {
+    if (!aiQuestion.trim()) {
+      toast.error('Enter a question first.');
+      return;
+    }
+    setIsAskingAI(true);
+    try {
+      const result = await postAI<{ text: string }>('chat', { prompt: aiQuestion.trim() });
+      setAiAnswer(result.text);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Unable to get an AI response.');
+    } finally {
+      setIsAskingAI(false);
+    }
   };
 
   const handleVoiceRecord = () => {
-    setIsRecording(!isRecording);
-    // Implement voice recording
+    const speechWindow = window as Window & {
+      SpeechRecognition?: new () => SpeechRecognitionLike;
+      webkitSpeechRecognition?: new () => SpeechRecognitionLike;
+    };
+    const Recognition = speechWindow.SpeechRecognition ?? speechWindow.webkitSpeechRecognition;
+    if (!Recognition) {
+      toast.error('Voice input is not supported by this browser.');
+      return;
+    }
+    const recognition = new Recognition();
+    recognition.lang = 'en-US';
+    recognition.interimResults = false;
+    recognition.onresult = event => {
+      const transcript = event.results[0]?.[0]?.transcript;
+      if (transcript) setAiQuestion(transcript);
+    };
+    recognition.onerror = () => toast.error('Voice input failed. Please try again.');
+    recognition.onend = () => setIsRecording(false);
+    setIsRecording(true);
+    recognition.start();
   };
 
   return (
@@ -59,7 +105,7 @@ export function Dashboard() {
             <Star className="h-4 w-4 mr-1" />
             {user?.points} points
           </Badge>
-          <Button variant="primary">
+          <Button variant="primary" onClick={() => navigate('/edubridge')}>
             <Plus className="h-4 w-4 mr-2" />
             New Session
           </Button>
@@ -92,10 +138,10 @@ export function Dashboard() {
                   <Mic className="h-4 w-4" />
                 </Button>
                 <Button variant="primary" onClick={handleAskAI}>
-                  <MessageSquare className="h-4 w-4 mr-2" />
-                  Ask AI
+                  {isAskingAI ? 'Thinking...' : <><MessageSquare className="h-4 w-4 mr-2" />Ask AI</>}
                 </Button>
               </div>
+              {aiAnswer && <p className="mt-4 whitespace-pre-wrap text-sm text-gray-700 dark:text-gray-300">{aiAnswer}</p>}
             </div>
             <div className="flex-1">
               <div className="flex items-center mb-4">
@@ -108,7 +154,7 @@ export function Dashboard() {
                 <p className="text-sm text-gray-600 dark:text-gray-400 mb-2">
                   Upload notes or recordings for AI processing
                 </p>
-                <Button variant="outline">
+                <Button variant="outline" onClick={() => navigate('/eduassist')}>
                   <Upload className="h-4 w-4 mr-2" />
                   Upload Files
                 </Button>
@@ -147,7 +193,7 @@ export function Dashboard() {
                           with {otherUser.name}
                         </p>
                       </div>
-                      <Button variant="outline" size="sm">
+                      <Button variant="outline" size="sm" onClick={() => navigate('/edubridge')}>
                         <Video className="h-4 w-4 mr-1" />
                         Join
                       </Button>
@@ -197,7 +243,7 @@ export function Dashboard() {
                         {group.subject}
                       </Badge>
                     </div>
-                    <Button variant="outline" size="sm">View</Button>
+                    <Button variant="outline" size="sm" onClick={() => navigate('/studybuddy')}>View</Button>
                   </div>
                 ))}
               </div>
@@ -221,7 +267,7 @@ export function Dashboard() {
             {userNotes.length > 0 ? (
               <div className="space-y-4">
                 {userNotes.map((note) => {
-                  const summary = mockNoteSummaries.find(s => s.noteId === note.id);
+                  const summary = noteSummaries.find(s => s.noteId === note.id);
                   
                   return (
                     <div key={note.id} className="space-y-2">
@@ -239,10 +285,10 @@ export function Dashboard() {
                         </p>
                       )}
                       <div className="flex items-center space-x-2">
-                        <Button variant="outline" size="sm">
+                        <Button variant="outline" size="sm" onClick={() => navigate('/eduassist')}>
                           View
                         </Button>
-                        <Button variant="outline" size="sm">
+                        <Button variant="outline" size="sm" onClick={() => navigate('/eduassist')}>
                           Flashcards
                         </Button>
                       </div>
@@ -327,7 +373,7 @@ export function Dashboard() {
                   Private
                 </Badge>
               </div>
-              <Button variant="outline" className="w-full">
+              <Button variant="outline" className="w-full" onClick={() => navigate('/mindmap')}>
                 <Network className="h-4 w-4 mr-2" />
                 Create New Mind Map
               </Button>

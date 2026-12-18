@@ -1,22 +1,23 @@
-import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
 import { 
   Users, 
-  Clock, 
+  Clock,
   Star, 
   TrendingUp, 
-  Calendar,
   MessageSquare,
-  Award,
-  User,
   Mail,
   Phone,
   MapPin,
   BookOpen,
-  Languages
+  Languages,
+  type LucideIcon,
 } from 'lucide-react';
 
 import TutoringSession from '../components/TutoringSession';
+import { mockUsers } from '../data/mockData';
+import { useAuth } from '../lib/auth';
+import { getTutorSessions, saveTutorSessions } from '../lib/studyData';
+import type { TutorSession } from '../types';
 
 // Mock translations
 const translations = {
@@ -184,85 +185,21 @@ const mockProfile = {
   }
 };
 
-// Mock data for tutoring requests
-const mockRequests = [
-  {
-    id: '1',
-    studentName: 'John Doe',
-    subject: 'Mathematics',
-    topic: 'Calculus',
-    date: '2024-03-25',
-    time: '10:00',
-    duration: '60 min',
-    status: 'pending',
-    studentLevel: 'High School',
-    additionalNotes: 'Need help with integration techniques'
-  },
-  {
-    id: '2',
-    studentName: 'Jane Smith',
-    subject: 'Physics',
-    topic: 'Mechanics',
-    date: '2024-03-26',
-    time: '14:00',
-    duration: '90 min',
-    status: 'pending',
-    studentLevel: 'College',
-    additionalNotes: 'Preparing for final exam'
-  },
-  {
-    id: '3',
-    studentName: 'Mike Johnson',
-    subject: 'Computer Science',
-    topic: 'Data Structures',
-    date: '2024-03-27',
-    time: '11:00',
-    duration: '60 min',
-    status: 'pending',
-    studentLevel: 'University',
-    additionalNotes: 'Understanding binary trees'
-  }
-];
+interface TutorDashboardSession {
+  id: string;
+  studentId: string;
+  studentName: string;
+  subject: string;
+  topic: string;
+  date: string;
+  time: string;
+  duration: string;
+  status: 'scheduled' | 'completed';
+  type: 'video' | 'voice' | 'text';
+}
 
-// Mock data for scheduled sessions
-const mockSessions = [
-  {
-    id: '1',
-    studentName: 'Alice Brown',
-    subject: 'Mathematics',
-    topic: 'Algebra',
-    date: '2024-03-24',
-    time: '15:00',
-    duration: '60 min',
-    status: 'scheduled',
-    type: 'video'
-  },
-  {
-    id: '2',
-    studentName: 'Bob Wilson',
-    subject: 'Physics',
-    topic: 'Electromagnetism',
-    date: '2024-03-25',
-    time: '16:00',
-    duration: '90 min',
-    status: 'scheduled',
-    type: 'voice'
-  },
-  {
-    id: '3',
-    studentName: 'Carol Davis',
-    subject: 'Computer Science',
-    topic: 'Algorithms',
-    date: '2024-03-26',
-    time: '13:00',
-    duration: '60 min',
-    status: 'scheduled',
-    type: 'text'
-  }
-];
-
-const StatCard = ({ icon: Icon, title, value, subtitle }: { 
-  icon: any; 
+const StatCard = ({ icon: Icon, title, value, subtitle }: {
+  icon: LucideIcon;
   title: string; 
   value: string | number; 
   subtitle?: string;
@@ -283,7 +220,7 @@ const StatCard = ({ icon: Icon, title, value, subtitle }: {
   </div>
 );
 
-const ActivityCard = ({ activity, language }: { activity: any, language: 'en' | 'ta' }) => (
+const ActivityCard = ({ activity, language }: { activity: typeof mockStats.recentActivities[number], language: 'en' | 'ta' }) => (
   <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-4">
     <div className="flex items-start">
       <div className="flex-shrink-0">
@@ -318,48 +255,71 @@ const ActivityCard = ({ activity, language }: { activity: any, language: 'en' | 
 );
 
 const TutorDashboard: React.FC = () => {
-  const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('overview');
-  const [requests, setRequests] = useState(mockRequests);
-  const [sessions, setSessions] = useState(mockSessions);
-  const [activeSession, setActiveSession] = useState<typeof mockSessions[0] | null>(null);
+  const currentUser = useAuth(state => state.user);
+  const accounts = useAuth(state => state.accounts);
+  const tutorId = currentUser?.id ?? '2';
+  const [tutorSessions, setTutorSessions] = useState<TutorSession[]>(getTutorSessions);
+  const [activeSession, setActiveSession] = useState<TutorDashboardSession | null>(null);
   const [language, setLanguage] = useState<'en' | 'ta'>('en'); // New state for language
 
-  const handleRequestResponse = (requestId: string, status: 'accepted' | 'declined') => {
-    console.log(`Handling request response for ID: ${requestId} with status: ${status}`);
-    setRequests(prev => prev.map(request => 
-      request.id === requestId ? { ...request, status } : request
-    ));
-
-    if (status === 'accepted') {
-      const request = requests.find(r => r.id === requestId);
-      if (request) {
-        const newSession = {
-          id: `session-${Date.now()}`,
-          studentName: request.studentName,
-          subject: request.subject,
-          topic: request.topic,
-          date: request.date,
-          time: request.time,
-          duration: request.duration,
-          status: 'scheduled',
-          type: 'video' as 'video' | 'voice' | 'text', // Specify type explicitly
-        };
-        setSessions(prev => [...prev, newSession]);
-        console.log('New session created:', newSession);
-      }
+  useEffect(() => {
+    try {
+      saveTutorSessions(tutorSessions);
+    } catch (error) {
+      console.error('Unable to save tutoring sessions:', error);
     }
-    console.log('Requests after update:', requests);
-    console.log('Sessions after update:', sessions);
+  }, [tutorSessions]);
+
+  const requests = tutorSessions
+    .filter(session => session.tutorId === tutorId && session.status === 'requested')
+    .map(session => {
+      const student = accounts.find(account => account.id === session.studentId)
+        ?? mockUsers.find(user => user.id === session.studentId);
+      return {
+        id: session.id,
+        studentName: student?.name ?? 'Student',
+        subject: session.subject,
+        topic: session.topic || session.subject,
+        date: session.date.toLocaleDateString(),
+        time: session.date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        duration: `${session.duration} min`,
+        status: 'pending',
+        studentLevel: 'Student',
+        additionalNotes: session.notes || 'No additional notes.',
+      };
+    });
+
+  const sessions: TutorDashboardSession[] = tutorSessions
+    .filter(session => session.tutorId === tutorId && (session.status === 'scheduled' || session.status === 'completed'))
+    .map(session => {
+      const student = accounts.find(account => account.id === session.studentId)
+        ?? mockUsers.find(user => user.id === session.studentId);
+      return {
+        id: session.id,
+        studentId: session.studentId,
+        studentName: student?.name ?? 'Student',
+        subject: session.subject,
+        topic: session.topic || session.subject,
+        date: session.date.toLocaleDateString(),
+        time: session.date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        duration: `${session.duration} min`,
+        status: session.status === 'completed' ? 'completed' : 'scheduled',
+        type: 'video',
+      };
+    });
+
+  const handleRequestResponse = (requestId: string, status: 'accepted' | 'declined') => {
+    setTutorSessions(prev => prev.map(session => session.id === requestId
+      ? { ...session, status: status === 'accepted' ? 'scheduled' : 'cancelled' }
+      : session));
   };
 
-  const handleStartSession = (session: typeof mockSessions[0]) => {
-    console.log('Starting session:', session);
+  const handleStartSession = (session: TutorDashboardSession) => {
     setActiveSession(session);
   };
 
   const handleEndSession = () => {
-    console.log('Ending session');
     setActiveSession(null);
   };
 
@@ -535,6 +495,9 @@ const TutorDashboard: React.FC = () => {
               <h2 className="text-lg font-semibold text-gray-900 dark:text-white">{translations[language].tutoringRequests}</h2>
             </div>
             <div className="p-6 space-y-6">
+              {requests.length === 0 && (
+                <p className="text-gray-600 dark:text-gray-400">No tutoring requests yet.</p>
+              )}
               {requests.map(request => (
                 <div key={request.id} className="border dark:border-gray-700 rounded-lg p-6">
                   <div className="flex justify-between items-start">
@@ -586,7 +549,7 @@ const TutorDashboard: React.FC = () => {
                         {translations[language].accept}
                       </button>
                       <button
-                        onClick={() => handleRequestResponse(request.id, 'decline')}
+                        onClick={() => handleRequestResponse(request.id, 'declined')}
                         className="px-4 py-2 bg-red-500 text-white rounded hover:bg-red-600"
                       >
                         {translations[language].decline}
@@ -662,7 +625,7 @@ const TutorDashboard: React.FC = () => {
     return (
       <TutoringSession
         sessionId={activeSession.id}
-        studentId="mock-student-id" // Replace with actual student ID if available in mock data
+        studentId={activeSession.studentId}
         subject={activeSession.subject}
         type={activeSession.type}
         onEnd={handleEndSession}

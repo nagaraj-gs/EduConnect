@@ -1,9 +1,4 @@
-import { User, Badge, TutorSession, TutorAvailability, MindMap, StudyGroup, StudySession, Note, NoteSummary, Module } from '../types';
-import { 
-  BookOpen, Users, Network, FileText, 
-  Award, Clock, Calendar, MapPin, 
-  Video, Mail, Star 
-} from 'lucide-react';
+import type { User, Badge, TutorSession, TutorAvailability, MindMap, StudyGroup, StudySession, Note, NoteSummary, Flashcard, Module } from '../types';
 
 export const mockUsers: User[] = [
   {
@@ -413,7 +408,7 @@ export const mockStudySessions: StudySession[] = [
     id: 'ss1',
     groupId: 'g1',
     title: 'Limits and Continuity',
-    date: new Date('2024-05-01T10:00:00').toISOString(),
+    date: new Date('2024-05-01T10:00:00'),
     duration: 90,
     agenda: 'Reviewing basic concepts of limits and continuity, working on practice problems.',
     resources: ['Calculus textbook Chapter 2'],
@@ -423,7 +418,7 @@ export const mockStudySessions: StudySession[] = [
     id: 'ss2',
     groupId: 'g2',
     title: 'Schrödinger Equation',
-    date: new Date('2024-05-02T14:00:00').toISOString(),
+    date: new Date('2024-05-02T14:00:00'),
     duration: 60,
     agenda: 'Discussion on the time-dependent and time-independent Schrödinger equation.',
     resources: ['Quantum Physics notes'],
@@ -433,7 +428,7 @@ export const mockStudySessions: StudySession[] = [
     id: 'ss3',
     groupId: 'g3',
     title: 'Introduction to Algorithms',
-    date: new Date('2024-05-03T11:00:00').toISOString(),
+    date: new Date('2024-05-03T11:00:00'),
     duration: 75,
     agenda: 'Understanding basic algorithm analysis and common algorithms.',
     resources: ['Cormen Book Chapter 1'],
@@ -443,7 +438,7 @@ export const mockStudySessions: StudySession[] = [
     id: 'ss4',
     groupId: 'g4',
     title: 'Poetry Analysis',
-    date: new Date('2024-05-04T16:00:00').toISOString(),
+    date: new Date('2024-05-04T16:00:00'),
     duration: 60,
     agenda: 'Analyzing selected poems.',
     resources: ['Selected Poems PDF'],
@@ -453,7 +448,7 @@ export const mockStudySessions: StudySession[] = [
     id: 'ss5',
     groupId: 'g5',
     title: 'Marketing Case Study',
-    date: new Date('2024-05-05T13:00:00').toISOString(),
+    date: new Date('2024-05-05T13:00:00'),
     duration: 90,
     agenda: 'Discussing a recent marketing case study.',
     resources: ['Case Study Document'],
@@ -463,7 +458,7 @@ export const mockStudySessions: StudySession[] = [
     id: 'ss6',
     groupId: 'g3', // For Computer Science Basics (user 1 is in this group)
     title: 'Data Structures Deep Dive',
-    date: new Date('2024-05-06T15:30:00').toISOString(),
+    date: new Date('2024-05-06T15:30:00'),
     duration: 90,
     agenda: 'In-depth look at common data structures like trees and graphs.',
     resources: ['Online resources'],
@@ -473,7 +468,7 @@ export const mockStudySessions: StudySession[] = [
     id: 'ss7',
     groupId: 'g1', // For Calculus Study Group (user 1 is in this group)
     title: 'Derivatives Workshop',
-    date: new Date('2024-05-07T09:00:00').toISOString(),
+    date: new Date('2024-05-07T09:00:00'),
     duration: 75,
     agenda: 'Workshop on calculating and applying derivatives.',
     resources: ['Practice problems'],
@@ -484,7 +479,7 @@ export const mockStudySessions: StudySession[] = [
     id: 'ss8',
     groupId: 'g6', // Advanced Mathematics Seminar
     title: 'Abstract Algebra Fundamentals',
-    date: new Date('2024-05-08T11:00:00').toISOString(),
+    date: new Date('2024-05-08T11:00:00'),
     duration: 90,
     agenda: 'Introduction to groups, rings, and fields.',
     resources: ['Textbook Chapter 10'],
@@ -494,7 +489,7 @@ export const mockStudySessions: StudySession[] = [
     id: 'ss9',
     groupId: 'g7', // Frontend Development Workshop
     title: 'Introduction to React Hooks',
-    date: new Date('2024-05-09T14:00:00').toISOString(),
+    date: new Date('2024-05-09T14:00:00'),
     duration: 120,
     agenda: 'Learning useState, useEffect, and other basic hooks.',
     resources: ['React documentation', 'Online tutorial link'],
@@ -504,7 +499,7 @@ export const mockStudySessions: StudySession[] = [
     id: 'ss10',
     groupId: 'g6', // Advanced Mathematics Seminar
     title: 'Real Analysis: Sequences and Series',
-    date: new Date('2024-05-10T10:30:00').toISOString(),
+    date: new Date('2024-05-10T10:30:00'),
     duration: 90,
     agenda: 'Convergence tests and properties of real sequences.',
     resources: ['Lecture notes'],
@@ -514,7 +509,7 @@ export const mockStudySessions: StudySession[] = [
     id: 'ss11',
     groupId: 'g7', // Frontend Development Workshop
     title: 'State Management with Redux Toolkit',
-    date: new Date('2024-05-11T13:00:00').toISOString(),
+    date: new Date('2024-05-11T13:00:00'),
     duration: 120,
     agenda: 'Setting up a Redux store and using slices.',
     resources: ['Redux Toolkit docs'],
@@ -524,7 +519,7 @@ export const mockStudySessions: StudySession[] = [
     id: 'ss12',
     groupId: 'g6', // Advanced Mathematics Seminar
     title: 'Complex Analysis: Contour Integration',
-    date: new Date('2024-05-12T15:00:00').toISOString(),
+    date: new Date('2024-05-12T15:00:00'),
     duration: 90,
     agenda: 'Calculating integrals using the residue theorem.',
     resources: [],
@@ -534,7 +529,7 @@ export const mockStudySessions: StudySession[] = [
     id: 'ss13',
     groupId: 'g7', // Frontend Development Workshop
     title: 'CSS-in-JS with Styled Components',
-    date: new Date('2024-05-13T10:00:00').toISOString(),
+    date: new Date('2024-05-13T10:00:00'),
     duration: 75,
     agenda: 'Styling React components using styled-components library.',
     resources: ['Styled Components documentation'],
@@ -544,7 +539,7 @@ export const mockStudySessions: StudySession[] = [
     id: 'ss14',
     groupId: 'g6', // Advanced Mathematics Seminar
     title: 'Topology: Introduction to Metric Spaces',
-    date: new Date('2024-05-14T11:30:00').toISOString(),
+    date: new Date('2024-05-14T11:30:00'),
     duration: 90,
     agenda: 'Defining metric spaces and exploring open/closed sets.',
     resources: [],
@@ -554,7 +549,7 @@ export const mockStudySessions: StudySession[] = [
     id: 'ss15',
     groupId: 'g7', // Frontend Development Workshop
     title: 'Testing React Applications (Jest/Testing Library)',
-    date: new Date('2024-05-15T14:30:00').toISOString(),
+    date: new Date('2024-05-15T14:30:00'),
     duration: 120,
     agenda: 'Writing unit and integration tests for React components.',
     resources: ['Jest docs', 'Testing Library docs'],
@@ -564,7 +559,7 @@ export const mockStudySessions: StudySession[] = [
     id: 'ss16',
     groupId: 'g6', // Advanced Mathematics Seminar
     title: 'Differential Equations: Laplace Transforms',
-    date: new Date('2024-05-16T10:00:00').toISOString(),
+    date: new Date('2024-05-16T10:00:00'),
     duration: 75,
     agenda: 'Using Laplace transforms to solve differential equations.',
     resources: [],
@@ -574,12 +569,48 @@ export const mockStudySessions: StudySession[] = [
     id: 'ss17',
     groupId: 'g7', // Frontend Development Workshop
     title: 'Web Performance Optimization',
-    date: new Date('2024-05-17T13:30:00').toISOString(),
+    date: new Date('2024-05-17T13:30:00'),
     duration: 90,
     agenda: 'Techniques for improving website speed and performance.',
     resources: ['Web Vitals guide'],
     attendees: ['3'],
   },
+];
+
+const additionalNoteSeeds: Array<Pick<Note, 'title' | 'content' | 'tags'>> = [
+  { title: 'Linear Algebra: Vectors and Matrices', content: 'Vectors have magnitude and direction. Matrices represent linear transformations; matrix multiplication composes transformations and is generally not commutative.', tags: ['Mathematics', 'Linear Algebra'] },
+  { title: 'Differential Calculus: Derivatives', content: 'The derivative measures instantaneous rate of change. Apply the power, product, quotient, and chain rules, and check critical points when finding extrema.', tags: ['Mathematics', 'Calculus'] },
+  { title: 'Integral Calculus: Area and Accumulation', content: 'A definite integral accumulates signed area over an interval. The Fundamental Theorem of Calculus connects antiderivatives to definite integrals.', tags: ['Mathematics', 'Calculus'] },
+  { title: 'Probability: Conditional Events', content: 'Conditional probability is P(A|B) = P(A and B) / P(B), provided P(B) is nonzero. Independent events satisfy P(A and B) = P(A)P(B).', tags: ['Mathematics', 'Probability'] },
+  { title: 'Statistics: Mean, Median, and Spread', content: 'The mean is sensitive to outliers, while the median is robust. Variance and standard deviation describe spread; always distinguish a sample statistic from a population parameter.', tags: ['Mathematics', 'Statistics'] },
+  { title: 'Classical Mechanics: Newton’s Laws', content: 'An object maintains its velocity unless acted on by a net force. Net force equals mass times acceleration, and forces between interacting bodies are equal and opposite.', tags: ['Physics', 'Mechanics'] },
+  { title: 'Work, Energy, and Power', content: 'Work transfers energy when a force acts through a displacement. Kinetic energy is one half mass times speed squared; power is the rate of doing work.', tags: ['Physics', 'Energy'] },
+  { title: 'Waves: Frequency and Wavelength', content: 'Wave speed equals frequency multiplied by wavelength. Frequency is measured in hertz, and amplitude describes the maximum displacement from equilibrium.', tags: ['Physics', 'Waves'] },
+  { title: 'Electric Circuits: Ohm’s Law', content: 'For an ohmic conductor at constant temperature, voltage equals current times resistance. In series, current is shared; in parallel, voltage is shared.', tags: ['Physics', 'Electricity'] },
+  { title: 'Thermodynamics: First Law', content: 'The first law expresses conservation of energy: change in internal energy equals heat added minus work done by the system. State the sign convention used in each problem.', tags: ['Physics', 'Thermodynamics'] },
+  { title: 'Atomic Structure and Periodic Trends', content: 'Atomic number counts protons. Across a period, effective nuclear charge generally increases; down a group, additional shells increase atomic radius.', tags: ['Chemistry', 'Atoms'] },
+  { title: 'Chemical Bonding', content: 'Ionic bonds form through electron transfer and electrostatic attraction. Covalent bonds share electron pairs; molecular shape depends on bonding and lone electron pairs.', tags: ['Chemistry', 'Bonding'] },
+  { title: 'Balancing Chemical Equations', content: 'A balanced equation conserves each element and total charge. Change coefficients to balance atoms; never change subscripts in a chemical formula.', tags: ['Chemistry', 'Reactions'] },
+  { title: 'Acids, Bases, and pH', content: 'pH is the negative base-10 logarithm of hydrogen-ion concentration. Strong acids and bases dissociate extensively; neutralization produces water and a salt.', tags: ['Chemistry', 'Acids and Bases'] },
+  { title: 'Organic Chemistry: Functional Groups', content: 'Functional groups determine many characteristic reactions. Common groups include alcohols, aldehydes, ketones, carboxylic acids, amines, and esters.', tags: ['Chemistry', 'Organic'] },
+  { title: 'Cell Biology: Organelles', content: 'The nucleus stores most genetic material. Mitochondria generate much of the cell’s ATP, ribosomes synthesize proteins, and the endoplasmic reticulum supports synthesis and transport.', tags: ['Biology', 'Cells'] },
+  { title: 'DNA Replication and Gene Expression', content: 'DNA replication is semiconservative. Transcription copies a gene into RNA; translation reads mRNA codons to assemble a polypeptide at a ribosome.', tags: ['Biology', 'Genetics'] },
+  { title: 'Ecosystems and Energy Flow', content: 'Energy enters most ecosystems through producers and moves through trophic levels, with energy lost as heat at each transfer. Nutrients cycle through organisms and the environment.', tags: ['Biology', 'Ecology'] },
+  { title: 'Human Circulation and Gas Exchange', content: 'The heart pumps blood through pulmonary and systemic circuits. At the alveoli, oxygen diffuses into blood and carbon dioxide diffuses out down concentration gradients.', tags: ['Biology', 'Human Body'] },
+  { title: 'Evolution by Natural Selection', content: 'Natural selection acts on heritable variation. Individuals with traits that improve reproductive success in a particular environment tend to leave more offspring over generations.', tags: ['Biology', 'Evolution'] },
+  { title: 'Data Structures: Arrays and Linked Lists', content: 'Arrays provide constant-time indexed access but may require shifting for insertion. Linked lists support local insertions when a node is known, but traversal is sequential.', tags: ['Computer Science', 'Data Structures'] },
+  { title: 'Algorithms: Binary Search', content: 'Binary search finds a target in a sorted collection by repeatedly discarding half the remaining range. Its time complexity is O(log n).', tags: ['Computer Science', 'Algorithms'] },
+  { title: 'Big-O Complexity', content: 'Big-O describes an asymptotic upper bound on growth. Ignore constant factors and lower-order terms; compare algorithms under increasing input sizes.', tags: ['Computer Science', 'Algorithms'] },
+  { title: 'Database Normalization', content: 'Normalization reduces duplication and update anomalies. First normal form requires atomic values; higher forms address partial and transitive dependencies.', tags: ['Computer Science', 'Databases'] },
+  { title: 'SQL: Joins and Aggregation', content: 'A join combines rows using related columns. GROUP BY forms groups for aggregates such as COUNT and AVG; use HAVING to filter groups after aggregation.', tags: ['Computer Science', 'SQL'] },
+  { title: 'Operating Systems: Processes and Threads', content: 'A process owns an address space and resources. Threads share process memory while maintaining separate execution state; synchronization protects shared data.', tags: ['Computer Science', 'Operating Systems'] },
+  { title: 'Computer Networks: TCP and UDP', content: 'TCP provides ordered, reliable byte-stream delivery with congestion control. UDP is connectionless and has lower overhead but does not guarantee delivery or order.', tags: ['Computer Science', 'Networking'] },
+  { title: 'Web Development: HTTP Basics', content: 'HTTP requests combine a method, path, headers, and optional body. Status codes communicate outcomes; keep credentials in secure server-side configuration, not browser code.', tags: ['Computer Science', 'Web Development'] },
+  { title: 'English Grammar: Sentence Structure', content: 'A complete independent clause has a subject and predicate. Coordinate independent clauses with a comma and coordinating conjunction or a semicolon.', tags: ['English', 'Writing'] },
+  { title: 'Academic Writing: Thesis and Evidence', content: 'A thesis makes a specific, supportable claim. Each body paragraph should connect evidence to that claim and explain why the evidence matters.', tags: ['English', 'Writing'] },
+  { title: 'World History: Primary Sources', content: 'A primary source was created during the period being studied. Evaluate its author, audience, purpose, context, and limitations before drawing conclusions.', tags: ['History', 'Research'] },
+  { title: 'Economics: Supply and Demand', content: 'A market equilibrium occurs where quantity supplied equals quantity demanded. A change in price moves along a curve; a change in other conditions shifts the curve.', tags: ['Economics', 'Markets'] },
+  { title: 'Study Skills: Active Recall and Spacing', content: 'Active recall strengthens retrieval by practicing from memory. Spaced review revisits material over increasing intervals and is more durable than last-minute rereading.', tags: ['Study Skills', 'Learning'] },
 ];
 
 export const mockNotes: Note[] = [
@@ -601,6 +632,16 @@ export const mockNotes: Note[] = [
     updatedAt: new Date('2023-12-01'),
     tags: ['Physics', 'Formulas', 'Mechanics']
   },
+  ...additionalNoteSeeds.map((note, index) => {
+    const createdAt = new Date(2024, 0, index + 1);
+    return {
+      ...note,
+      id: `n${index + 3}`,
+      userId: '1',
+      createdAt,
+      updatedAt: createdAt,
+    };
+  }),
 ];
 
 export const mockNoteSummaries: NoteSummary[] = [

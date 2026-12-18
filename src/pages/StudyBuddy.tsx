@@ -1,21 +1,30 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Plus, Calendar, Clock, MapPin, Video, Search, Filter, ChevronDown, Users, CheckCircle, XCircle, X, Settings, UserPlus, Trash2 } from 'lucide-react';
+import { Plus, Calendar, Clock, MapPin, Video, Search, Users, CheckCircle, XCircle, X, Settings, UserPlus, Trash2 } from 'lucide-react';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 import { Card, CardContent, CardHeader, CardTitle, CardFooter } from '../components/ui/Card';
 import { Badge } from '../components/ui/Badge';
 import { Avatar } from '../components/ui/Avatar';
-import { mockStudyGroups, mockStudySessions, mockUsers, StudyGroup, StudySession, User } from '../data/mockData';
+import { mockUsers } from '../data/mockData';
+import type { StudyGroup, StudySession, User } from '../types';
 import { formatDate } from '../lib/utils';
 import { StudyPlanner } from '../components/StudyPlanner';
+import { postAI } from '../lib/ai';
+import { useAuth } from '../lib/auth';
+import { getStudyGroups, getStudySessions, saveStudyGroups, saveStudySessions } from '../lib/studyData';
 
 export function StudyBuddy() {
-  // Current user - in a real app would come from auth context
-  const currentUser = mockUsers[0]; // Alex (student)
+  const signedInUser = useAuth(state => state.user);
+  const currentUser: User = signedInUser
+    ? { ...mockUsers[0], ...signedInUser, role: 'student' }
+    : mockUsers[0];
   
   const [activeTab, setActiveTab] = useState<'groups' | 'sessions' | 'recommended' | 'planner' | 'revision'>('groups');
   const [subjectFilter, setSubjectFilter] = useState<string>('');
+  const [groupSearch, setGroupSearch] = useState('');
+  const [groups, setGroups] = useState<StudyGroup[]>(getStudyGroups);
+  const [sessions, setSessions] = useState<StudySession[]>(getStudySessions);
   const [showGroupDetailModal, setShowGroupDetailModal] = useState(false);
   const [selectedGroupDetail, setSelectedGroupDetail] = useState<StudyGroup | null>(null);
   const [showCreateGroupModal, setShowCreateGroupModal] = useState(false);
@@ -23,6 +32,7 @@ export function StudyBuddy() {
   const [showLeaveConfirmModal, setShowLeaveConfirmModal] = useState(false);
   const [groupToLeave, setGroupToLeave] = useState<StudyGroup | null>(null);
   const [inviteEmail, setInviteEmail] = useState('');
+  const [groupInvites, setGroupInvites] = useState<{ groupId: string; email: string }[]>([]);
   const [showScheduleSessionModal, setShowScheduleSessionModal] = useState(false);
   const [showNotification, setShowNotification] = useState(false);
   const [notificationMessage, setNotificationMessage] = useState('');
@@ -56,29 +66,54 @@ export function StudyBuddy() {
   const [revDaysLeft, setRevDaysLeft] = useState<number | null>(null);
   
   // Filter study groups based on subject
-  const filteredGroups = mockStudyGroups.filter(
-    group => !subjectFilter || group.subject === subjectFilter
+  const filteredGroups = groups.filter(group =>
+    (!subjectFilter || group.subject === subjectFilter) &&
+    (!groupSearch || `${group.name} ${group.description || ''}`.toLowerCase().includes(groupSearch.toLowerCase()))
   );
   
   // Get user's study groups
-  const userGroups = mockStudyGroups.filter(
+  const userGroups = filteredGroups.filter(
     group => group.members.includes(currentUser.id) || group.ownerId === currentUser.id
   );
   
   // Get upcoming sessions for user's groups
-  const userSessions = mockStudySessions.filter(
+  const userSessions = sessions.filter(
     session => {
-      const group = mockStudyGroups.find(g => g.id === session.groupId);
-      return group && (group.members.includes(currentUser.id) || group.ownerId === currentUser.id);
+      const group = groups.find(g => g.id === session.groupId);
+      return group &&
+        (group.members.includes(currentUser.id) || group.ownerId === currentUser.id) &&
+        (!subjectFilter || group.subject === subjectFilter);
     }
   );
   
   // Get recommended groups based on user's subjects
-  const recommendedGroups = mockStudyGroups.filter(
+  const recommendedGroups = groups.filter(
     group => 
-      !userGroups.some(g => g.id === group.id) && // Not already in these groups
-      currentUser.subjects?.includes(group.subject) // Matching subject
+      !userGroups.some(g => g.id === group.id) &&
+      currentUser.subjects?.includes(group.subject) &&
+      (!subjectFilter || group.subject === subjectFilter) &&
+      (!groupSearch || `${group.name} ${group.description || ''}`.toLowerCase().includes(groupSearch.toLowerCase()))
   );
+
+  useEffect(() => {
+    try {
+      saveStudyGroups(groups);
+      saveStudySessions(sessions);
+    } catch (error) {
+      console.error('Unable to save study groups or sessions:', error);
+      setNotificationMessage('Unable to save study changes in this browser.');
+      setShowNotification(true);
+    }
+  }, [groups, sessions]);
+
+  useEffect(() => {
+    const loadedNotes: Record<string, string> = {};
+    sessions.forEach(session => {
+      const savedNotes = localStorage.getItem(`sessionNotes-${currentUser.id}-${session.id}`);
+      if (savedNotes) loadedNotes[session.id] = savedNotes;
+    });
+    setSessionNotes(loadedNotes);
+  }, [currentUser.id, sessions]);
   
   // Handle viewing group details
   const handleViewGroup = (group: StudyGroup) => {
@@ -94,18 +129,24 @@ export function StudyBuddy() {
 
   // Find sessions for the selected group
   const selectedGroupSessions = selectedGroupDetail 
-    ? mockStudySessions.filter(session => session.groupId === selectedGroupDetail.id)
+    ? sessions.filter(session => session.groupId === selectedGroupDetail.id)
     : [];
 
-  // Find members for the selected group
-  const selectedGroupMembers = selectedGroupDetail 
-    ? selectedGroupDetail.members.map(memberId => mockUsers.find(user => user.id === memberId)!)
+  const selectedGroupMembers = selectedGroupDetail
+    ? selectedGroupDetail.members
+      .map(memberId => mockUsers.find(user => user.id === memberId) ?? (memberId === currentUser.id ? currentUser : undefined))
+      .filter((member): member is User => Boolean(member))
     : [];
 
   // Handle creating a new study group
   const handleCreateGroup = () => {
+    if (!newGroup.name.trim() || !newGroup.subject.trim()) {
+      setNotificationMessage('Group name and subject are required.');
+      setShowNotification(true);
+      return;
+    }
     const newGroupData: StudyGroup = {
-      id: `g${mockStudyGroups.length + 1}`,
+      id: `g${Date.now()}`,
       name: newGroup.name,
       description: newGroup.description,
       ownerId: currentUser.id,
@@ -118,7 +159,7 @@ export function StudyBuddy() {
       createdAt: new Date()
     };
 
-    mockStudyGroups.push(newGroupData);
+    setGroups(prev => [...prev, newGroupData]);
     setShowCreateGroupModal(false);
     setNewGroup({
       name: '',
@@ -149,12 +190,9 @@ export function StudyBuddy() {
   // Confirm leaving a group
   const confirmLeaveGroup = () => {
     if (groupToLeave) {
-      const groupIndex = mockStudyGroups.findIndex(g => g.id === groupToLeave.id);
-      if (groupIndex !== -1) {
-        mockStudyGroups[groupIndex].members = mockStudyGroups[groupIndex].members.filter(
-          id => id !== currentUser.id
-        );
-      }
+      setGroups(prev => prev.map(group => group.id === groupToLeave.id
+        ? { ...group, members: group.members.filter(id => id !== currentUser.id) }
+        : group));
       setShowLeaveConfirmModal(false);
       setGroupToLeave(null);
     }
@@ -168,39 +206,57 @@ export function StudyBuddy() {
 
   // Handle inviting a member
   const handleInviteMember = () => {
-    if (inviteEmail && selectedGroupDetail) {
-      // In a real app, this would send an invitation email
-      console.log(`Invitation sent to ${inviteEmail} for group ${selectedGroupDetail.name}`);
-      setInviteEmail('');
+    if (!inviteEmail.trim() || !selectedGroupDetail) return;
+    const normalizedEmail = inviteEmail.trim().toLowerCase();
+    if (groupInvites.some(invite => invite.groupId === selectedGroupDetail.id && invite.email === normalizedEmail)) {
+      setNotificationMessage('This email has already been invited to the group.');
+    } else {
+      setGroupInvites(prev => [...prev, { groupId: selectedGroupDetail.id, email: normalizedEmail }]);
+      setNotificationMessage(`Invitation added for ${normalizedEmail}.`);
     }
+    setShowNotification(true);
+    setInviteEmail('');
   };
 
   // Handle removing a member
   const handleRemoveMember = (memberId: string) => {
     if (selectedGroupDetail) {
-      const groupIndex = mockStudyGroups.findIndex(g => g.id === selectedGroupDetail.id);
-      if (groupIndex !== -1) {
-        mockStudyGroups[groupIndex].members = mockStudyGroups[groupIndex].members.filter(
-          id => id !== memberId
-        );
-        setSelectedGroupDetail({
-          ...selectedGroupDetail,
-          members: selectedGroupDetail.members.filter(id => id !== memberId)
-        });
-      }
+      const updatedGroup = {
+        ...selectedGroupDetail,
+        members: selectedGroupDetail.members.filter(id => id !== memberId),
+      };
+      setGroups(prev => prev.map(group => group.id === updatedGroup.id ? updatedGroup : group));
+      setSelectedGroupDetail(updatedGroup);
     }
+  };
+
+  const updateSelectedGroup = (updates: Partial<StudyGroup>) => {
+    if (!selectedGroupDetail) return;
+    const updatedGroup = { ...selectedGroupDetail, ...updates };
+    setSelectedGroupDetail(updatedGroup);
+    setGroups(prev => prev.map(group => group.id === updatedGroup.id ? updatedGroup : group));
+  };
+
+  const handleJoinGroup = (group: StudyGroup) => {
+    if (group.members.length >= group.capacity) {
+      setNotificationMessage('This group is full.');
+    } else {
+      setGroups(prev => prev.map(item => item.id === group.id
+        ? { ...item, members: [...item.members, currentUser.id] }
+        : item));
+      setNotificationMessage(`Joined ${group.name}.`);
+    }
+    setShowNotification(true);
   };
 
   // Handle joining a session
   const handleJoinSession = (sessionId: string) => {
-    const sessionIndex = mockStudySessions.findIndex(s => s.id === sessionId);
-    if (sessionIndex !== -1) {
-      const session = mockStudySessions[sessionIndex];
+    const session = sessions.find(item => item.id === sessionId);
+    if (session) {
       if (!session.attendees.includes(currentUser.id)) {
-        session.attendees.push(currentUser.id);
-        // Update state to trigger re-render if necessary (for mock data, direct push works)
-        // For a real app, you'd typically update state with a new array:
-        // setMockStudySessions([...mockStudySessions]);
+        setSessions(prev => prev.map(item => item.id === sessionId
+          ? { ...item, attendees: [...item.attendees, currentUser.id] }
+          : item));
         setNotificationMessage(`Joined session: ${session.title}`);
         setShowNotification(true);
         setTimeout(() => setShowNotification(false), 3000);
@@ -214,12 +270,12 @@ export function StudyBuddy() {
 
   // Handle cancelling attendance for a session
   const handleCancelAttendance = (sessionId: string) => {
-    const sessionIndex = mockStudySessions.findIndex(s => s.id === sessionId);
-    if (sessionIndex !== -1) {
-      const session = mockStudySessions[sessionIndex];
+    const session = sessions.find(item => item.id === sessionId);
+    if (session) {
       if (session.attendees.includes(currentUser.id)) {
-        session.attendees = session.attendees.filter(id => id !== currentUser.id);
-        // Update state to trigger re-render if necessary
+        setSessions(prev => prev.map(item => item.id === sessionId
+          ? { ...item, attendees: item.attendees.filter(id => id !== currentUser.id) }
+          : item));
         setNotificationMessage(`Cancelled attendance for: ${session.title}`);
         setShowNotification(true);
         setTimeout(() => setShowNotification(false), 3000);
@@ -233,21 +289,28 @@ export function StudyBuddy() {
 
   // Handle scheduling a new session
   const handleScheduleSession = () => {
-    if (selectedGroupDetail && newSession.title && newSession.date && newSession.time) {
+    if (selectedGroupDetail && newSession.title.trim() && newSession.date && newSession.time) {
       const sessionDate = new Date(`${newSession.date}T${newSession.time}:00`);
+      if (Number.isNaN(sessionDate.getTime()) || sessionDate <= new Date()) {
+        setNotificationMessage('Choose a valid future date and time.');
+        setShowNotification(true);
+        return;
+      }
       
       const newSessionData: StudySession = {
-        id: `s${mockStudySessions.length + 1}`,
+        id: `s${Date.now()}`,
         groupId: selectedGroupDetail.id,
         title: newSession.title,
-        date: sessionDate.toISOString(), // Store date as ISO string
+        date: sessionDate,
         duration: newSession.duration,
         agenda: newSession.agenda,
         resources: newSession.resources.split(',').map(res => res.trim()).filter(res => res),
         attendees: [currentUser.id]
       };
       
-      mockStudySessions.push(newSessionData as any); // Add to mock data
+      setSessions(prev => [...prev, newSessionData]);
+      setNotificationMessage(`Session scheduled: ${newSession.title}`);
+      setShowNotification(true);
       setShowScheduleSessionModal(false);
       setNewSession({
         title: '',
@@ -257,8 +320,9 @@ export function StudyBuddy() {
         agenda: '',
         resources: '',
       });
-      // Optionally, update the selectedGroupDetail to show the new session immediately
-      // This might require refetching or manually adding the session to selectedGroupDetail.sessions if it existed
+    } else {
+      setNotificationMessage('Choose a group and complete the session details.');
+      setShowNotification(true);
     }
   };
 
@@ -278,22 +342,10 @@ export function StudyBuddy() {
       [sessionId]: notes,
     }));
     localStorage.setItem(`sessionNotes-${currentUser.id}-${sessionId}`, notes);
-    setNotificationMessage(`Notes saved for session: ${mockStudySessions.find(s => s.id === sessionId)?.title}`);
+    setNotificationMessage(`Notes saved for session: ${sessions.find(s => s.id === sessionId)?.title ?? 'study session'}`);
     setShowNotification(true);
     setTimeout(() => setShowNotification(false), 3000);
   };
-
-  // Load session notes from localStorage on component mount
-  useState(() => {
-    const loadedNotes: { [sessionId: string]: string } = {};
-    mockStudySessions.forEach(session => {
-      const savedNotes = localStorage.getItem(`sessionNotes-${currentUser.id}-${session.id}`);
-      if (savedNotes) {
-        loadedNotes[session.id] = savedNotes;
-      }
-    });
-    setSessionNotes(loadedNotes);
-  }); // Empty dependency array to run only once on mount
 
   const fadeIn = {
     initial: { opacity: 0, y: 10 },
@@ -352,14 +404,10 @@ export function StudyBuddy() {
       setRevDaysLeft(daysLeft);
       const subjectsList = revSubjects.split(',').map(s => s.trim()).filter(Boolean);
       const prompt = `\n            I have an exam named '${examName}' on ${examDate}.\n            I have ${daysLeft} days left to prepare.\n            I can study ${dailyStudyHours} hours daily, ${daysPerWeek} days per week.\n            The subjects/topics I need to revise are: ${subjectsList.join(', ')}.\n            Generate a personalized revision schedule dividing topics optimally across the days left.\n            Include advice on breaks and reminders for optimal preparation.\n            `;
-      const { GoogleGenerativeAI } = await import('@google/generative-ai');
-      const genAI = new GoogleGenerativeAI('AIzaSyBif5c4kQOeJKpo-aRNQva86h1ldss_ggE');
-      const model = genAI.getGenerativeModel({ model: 'gemini-2.0-flash' });
-      const result = await model.generateContent(prompt);
-      const response = await result.response;
-      setRevPlan(response.text());
-    } catch (err) {
-      alert('Failed to generate revision plan.');
+      const result = await postAI<{ plan: string }>('revision-plan', { prompt });
+      setRevPlan(result.plan);
+    } catch (error) {
+      alert(error instanceof Error ? error.message : 'Failed to generate revision plan.');
     } finally {
       setRevLoading(false);
     }
@@ -451,6 +499,8 @@ export function StudyBuddy() {
                 <Input 
                   placeholder="Search groups..." 
                   className="pl-10"
+                  value={groupSearch}
+                  onChange={event => setGroupSearch(event.target.value)}
                 />
               </div>
               <select 
@@ -472,13 +522,13 @@ export function StudyBuddy() {
           {userGroups.length > 0 ? (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {userGroups.map((group) => {
-                const owner = mockUsers.find(u => u.id === group.ownerId)!;
+                const owner = mockUsers.find(u => u.id === group.ownerId) ?? currentUser;
                 const isOwner = group.ownerId === currentUser.id;
                 
                 // Get members excluding owner
                 const members = group.members
                   .filter(id => id !== group.ownerId)
-                  .map(id => mockUsers.find(u => u.id === id)!)
+                  .map(id => mockUsers.find(u => u.id === id) ?? currentUser)
                   .slice(0, 3); // Show max 3
                 
                 return (
@@ -582,7 +632,7 @@ export function StudyBuddy() {
                 You're not a member of any study groups yet. Create a new one or join an existing group.
               </p>
               <div className="flex flex-col sm:flex-row justify-center gap-4">
-                <Button variant="primary">
+                <Button variant="primary" onClick={() => setShowCreateGroupModal(true)}>
                   <Plus className="h-4 w-4 mr-2" />
                   Create Study Group
                 </Button>
@@ -693,17 +743,17 @@ export function StudyBuddy() {
         >
           <div className="flex justify-between items-center mb-6">
             <h2 className="text-xl font-semibold text-gray-900 dark:text-white">Upcoming Study Sessions</h2>
-            <div className="flex space-x-2">
-              <Button variant="outline" size="sm">
-                <Calendar className="h-4 w-4 mr-2" />
-                Calendar View
-              </Button>
-              <Button variant="outline" size="sm">
-                <Filter className="h-4 w-4 mr-2" />
-                Filter
-                <ChevronDown className="h-4 w-4 ml-1" />
-              </Button>
-            </div>
+            <select
+              className="h-10 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 text-sm text-gray-900 dark:text-gray-100"
+              value={subjectFilter}
+              onChange={event => setSubjectFilter(event.target.value)}
+              aria-label="Filter sessions by subject"
+            >
+              <option value="">All subjects</option>
+              {[...new Set(groups.map(group => group.subject))].map(subject => (
+                <option key={subject} value={subject}>{subject}</option>
+              ))}
+            </select>
           </div>
           
           {userSessions.length > 0 ? (
@@ -711,7 +761,8 @@ export function StudyBuddy() {
               {userSessions
                 .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
                 .map((session) => {
-                  const group = mockStudyGroups.find(g => g.id === session.groupId)!;
+                  const group = groups.find(g => g.id === session.groupId);
+                  if (!group) return null;
                   const sessionTime = new Date(session.date);
                   const endTime = new Date(sessionTime.getTime() + session.duration * 60000);
                   
@@ -778,13 +829,36 @@ export function StudyBuddy() {
                                 {renderSessionMaterials(session.resources)}
                               </div>
                             </div>
+
+                            <div className="mt-4">
+                              <label className="block text-sm font-medium text-gray-900 dark:text-white mb-2">
+                                Session notes
+                              </label>
+                              <textarea
+                                className="w-full rounded border border-gray-300 dark:border-gray-700 p-2 bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
+                                rows={2}
+                                value={sessionNotes[session.id] ?? session.notes ?? ''}
+                                onChange={event => setSessionNotes(prev => ({ ...prev, [session.id]: event.target.value }))}
+                                placeholder="Add notes from this session..."
+                              />
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="mt-2"
+                                onClick={() => handleSaveSessionNotes(session.id, sessionNotes[session.id] ?? '')}
+                              >
+                                Save Notes
+                              </Button>
+                            </div>
                           </div>
                           
                           <div className="mt-6 flex items-center justify-between">
                             <div className="flex items-center">
                               <div className="flex -space-x-2 mr-2">
                                 {session.attendees.slice(0, 3).map((attendeeId) => {
-                                  const attendee = mockUsers.find(u => u.id === attendeeId)!;
+                                  const attendee = mockUsers.find(u => u.id === attendeeId) ??
+                                    (attendeeId === currentUser.id ? currentUser : null);
+                                  if (!attendee) return null;
                                   return (
                                     <Avatar 
                                       key={attendee.id}
@@ -803,7 +877,7 @@ export function StudyBuddy() {
                             
                             <div className="flex space-x-2">
                               {group.isOnline && group.meetingLink && (
-                                <Button variant="primary">
+                                <Button variant="primary" onClick={() => window.open(group.meetingLink, '_blank', 'noopener,noreferrer')}>
                                   <Video className="h-4 w-4 mr-2" />
                                   Join Session
                                 </Button>
@@ -846,7 +920,14 @@ export function StudyBuddy() {
               <p className="text-gray-500 dark:text-gray-400 max-w-md mx-auto mb-6">
                 You don't have any upcoming study sessions. Create a new session or join an existing one.
               </p>
-              <Button variant="primary">
+              <Button variant="primary" onClick={() => {
+                if (userGroups[0]) {
+                  setSelectedGroupDetail(userGroups[0]);
+                  setShowScheduleSessionModal(true);
+                } else {
+                  setActiveTab('recommended');
+                }
+              }}>
                 Schedule Session
               </Button>
             </div>
@@ -874,6 +955,8 @@ export function StudyBuddy() {
                 <Input 
                   placeholder="Search groups..." 
                   className="pl-10"
+                  value={groupSearch}
+                  onChange={event => setGroupSearch(event.target.value)}
                 />
               </div>
               <select 
@@ -895,12 +978,12 @@ export function StudyBuddy() {
           {recommendedGroups.length > 0 ? (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {recommendedGroups.map((group) => {
-                const owner = mockUsers.find(u => u.id === group.ownerId)!;
+                const owner = mockUsers.find(u => u.id === group.ownerId) ?? currentUser;
                 
                 // Get members excluding owner
                 const members = group.members
                   .filter(id => id !== group.ownerId)
-                  .map(id => mockUsers.find(u => u.id === id)!)
+                  .map(id => mockUsers.find(u => u.id === id) ?? currentUser)
                   .slice(0, 3); // Show max 3
                 
                 return (
@@ -973,10 +1056,10 @@ export function StudyBuddy() {
                       </CardContent>
                       <CardFooter className="border-t border-gray-200 dark:border-gray-700 pt-4">
                         <div className="flex space-x-2 w-full">
-                          <Button variant="primary" className="flex-1">
+                          <Button variant="primary" className="flex-1" onClick={() => handleJoinGroup(group)}>
                             Join Group
                           </Button>
-                          <Button variant="outline">
+                          <Button variant="outline" onClick={() => handleViewGroup(group)}>
                             Learn More
                           </Button>
                         </div>
@@ -996,10 +1079,17 @@ export function StudyBuddy() {
                 We couldn't find any study groups that match your subjects. Try updating your profile or browsing all groups.
               </p>
               <div className="flex flex-col sm:flex-row justify-center gap-4">
-                <Button variant="primary">
+                <Button variant="primary" onClick={() => {
+                  setSubjectFilter('');
+                  setGroupSearch('');
+                  setActiveTab('groups');
+                }}>
                   Browse All Groups
                 </Button>
-                <Button variant="outline">
+                <Button variant="outline" onClick={() => {
+                  setSubjectFilter('');
+                  setGroupSearch('');
+                }}>
                   Update Interests
                 </Button>
               </div>
@@ -1218,6 +1308,11 @@ export function StudyBuddy() {
                     Invite
                   </Button>
                 </div>
+                <ul className="mt-2 space-y-1 text-sm text-gray-600 dark:text-gray-400">
+                  {groupInvites
+                    .filter(invite => invite.groupId === selectedGroupDetail.id)
+                    .map(invite => <li key={invite.email}>{invite.email} — invited</li>)}
+                </ul>
               </div>
               
               {/* Current Members Section */}
@@ -1225,7 +1320,9 @@ export function StudyBuddy() {
                 <h4 className="text-sm font-medium text-gray-900 dark:text-white mb-2">Current Members</h4>
                 <div className="space-y-2">
                   {selectedGroupDetail.members.map(memberId => {
-                    const member = mockUsers.find(u => u.id === memberId)!;
+                    const member = mockUsers.find(u => u.id === memberId) ??
+                      (memberId === currentUser.id ? currentUser : null);
+                    if (!member) return null;
                     const isOwner = memberId === selectedGroupDetail.ownerId;
                     
                     return (
@@ -1264,13 +1361,7 @@ export function StudyBuddy() {
                     <Input
                       type="text"
                       value={selectedGroupDetail.name}
-                      onChange={(e) => {
-                        const groupIndex = mockStudyGroups.findIndex(g => g.id === selectedGroupDetail.id);
-                        if (groupIndex !== -1) {
-                          mockStudyGroups[groupIndex].name = e.target.value;
-                          setSelectedGroupDetail({...selectedGroupDetail, name: e.target.value});
-                        }
-                      }}
+                      onChange={(e) => updateSelectedGroup({ name: e.target.value })}
                       className="w-full"
                     />
                   </div>
@@ -1281,13 +1372,7 @@ export function StudyBuddy() {
                     </label>
                     <textarea
                       value={selectedGroupDetail.description}
-                      onChange={(e) => {
-                        const groupIndex = mockStudyGroups.findIndex(g => g.id === selectedGroupDetail.id);
-                        if (groupIndex !== -1) {
-                          mockStudyGroups[groupIndex].description = e.target.value;
-                          setSelectedGroupDetail({...selectedGroupDetail, description: e.target.value});
-                        }
-                      }}
+                      onChange={(e) => updateSelectedGroup({ description: e.target.value })}
                       className="w-full h-24 px-3 py-2 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-accent-500 focus:border-transparent"
                     />
                   </div>

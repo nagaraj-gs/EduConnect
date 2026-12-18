@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { MessageSquare, X, Send, Loader2, Volume2, StopCircle, Languages } from 'lucide-react';
+import { MessageSquare, X, Send, Loader2, Volume2, StopCircle } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Button } from '../ui/Button';
 import { getAIResponse, textToSpeech } from '../../lib/ai';

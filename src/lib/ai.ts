@@ -1,17 +1,31 @@
-import { GoogleGenerativeAI } from '@google/generative-ai';
+export async function postAI<T>(endpoint: string, payload: Record<string, unknown>): Promise<T> {
+  const response = await fetch(`/api/${endpoint}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
 
-const genAI = new GoogleGenerativeAI('AIzaSyBif5c4kQOeJKpo-aRNQva86h1ldss_ggE');
-const model = genAI.getGenerativeModel({ model: 'gemini-2.0-flash' });
+  let result: unknown;
+  try {
+    result = await response.json();
+  } catch {
+    throw new Error('The AI service returned an invalid response.');
+  }
+
+  if (!response.ok) {
+    const message = result && typeof result === 'object' && 'error' in result &&
+      typeof result.error === 'string'
+      ? result.error
+      : `AI request failed (${response.status}).`;
+    throw new Error(message);
+  }
+
+  return result as T;
+}
 
 export async function getAIResponse(prompt: string): Promise<string> {
-  try {
-    const result = await model.generateContent(prompt);
-    const response = await result.response;
-    return response.text();
-  } catch (error) {
-    console.error('AI Error:', error);
-    throw new Error('Failed to get AI response');
-  }
+  const result = await postAI<{ text: string }>('chat', { prompt });
+  return result.text;
 }
 
 export async function textToSpeech(text: string, language: 'en-US' | 'ta-IN'): Promise<void> {

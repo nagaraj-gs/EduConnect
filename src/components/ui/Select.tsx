@@ -10,6 +10,7 @@ interface SelectProps {
   onValueChange: (value: string | string[]) => void;
   options: Option[];
   multiple?: boolean;
+  disabled?: boolean;
   className?: string;
   placeholder?: string;
 }
@@ -19,6 +20,7 @@ export function Select({
   onValueChange,
   options,
   multiple = false,
+  disabled = false,
   className = '',
   placeholder = 'Select an option'
 }: SelectProps) {
@@ -36,6 +38,7 @@ export function Select({
       value={value}
       onChange={handleChange}
       multiple={multiple}
+      disabled={disabled}
       className={`w-full h-10 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-2 text-sm text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-accent-500 focus:border-transparent ${className}`}
     >
       {!multiple && <option value="">{placeholder}</option>}

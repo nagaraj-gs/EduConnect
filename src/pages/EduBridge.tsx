@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Users, Calendar, Clock, Filter, ChevronDown, Search, Plus, X, CheckCircle, Star, BookOpen, MessageSquare } from 'lucide-react';
 import { Button } from '../components/ui/Button';
@@ -6,28 +6,38 @@ import { Input } from '../components/ui/Input';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
 import { Badge } from '../components/ui/Badge';
 import { Avatar } from '../components/ui/Avatar';
-import { mockUsers, mockTutorSessions, mockTutorAvailabilities } from '../data/mockData';
+import { mockUsers, mockTutorAvailabilities } from '../data/mockData';
 import { SessionCard } from '../components/features/SessionCard';
-import { UserBadge } from '../components/features/UserBadge';
+import TutoringSession from '../components/TutoringSession';
+import { useAuth } from '../lib/auth';
+import { getTutorSessions, saveTutorSessions } from '../lib/studyData';
+import type { TutorSession, User } from '../types';
 
 export function EduBridge() {
-  // Current user - in a real app would come from auth context
-  const currentUser = mockUsers[0]; // Alex (student)
+  const signedInUser = useAuth(state => state.user);
+  const currentUser: User = signedInUser
+    ? { ...mockUsers[0], ...signedInUser, role: 'student' }
+    : mockUsers[0];
   
   const [activeTab, setActiveTab] = useState<'sessions' | 'tutors' | 'availability' | 'badges'>('sessions');
   const [subjectFilter, setSubjectFilter] = useState<string>('');
   const [showRequestForm, setShowRequestForm] = useState(false);
   const [showTutorProfile, setShowTutorProfile] = useState(false);
-  const [selectedTutor, setSelectedTutor] = useState<any>(null);
+  const [selectedTutor, setSelectedTutor] = useState<User | null>(null);
+  const [sessions, setSessions] = useState<TutorSession[]>(getTutorSessions);
+  const [activeSession, setActiveSession] = useState<TutorSession | null>(null);
+  const [sessionBeingRescheduled, setSessionBeingRescheduled] = useState<string | null>(null);
   
   // Form state
   const [sessionDate, setSessionDate] = useState('');
   const [sessionTime, setSessionTime] = useState('');
   const [sessionSubject, setSessionSubject] = useState('');
   const [sessionTopic, setSessionTopic] = useState('');
+  const [showNotification, setShowNotification] = useState(false);
+  const [notificationMessage, setNotificationMessage] = useState('');
   
   // Get user's tutor sessions
-  const userSessions = mockTutorSessions.filter(
+  const userSessions = sessions.filter(
     session => session.studentId === currentUser.id || session.tutorId === currentUser.id
   );
   
@@ -37,8 +47,15 @@ export function EduBridge() {
     (!subjectFilter || user.subjects?.includes(subjectFilter))
   );
 
-  const [showNotification, setShowNotification] = useState(false);
-  const [notificationMessage, setNotificationMessage] = useState('');
+  useEffect(() => {
+    try {
+      saveTutorSessions(sessions);
+    } catch (error) {
+      console.error('Unable to save tutoring sessions:', error);
+      setNotificationMessage('Unable to save tutoring sessions in this browser.');
+      setShowNotification(true);
+    }
+  }, [sessions]);
 
   // Reset form state
   const resetFormState = () => {
@@ -52,42 +69,35 @@ export function EduBridge() {
   // Close request form and reset state
   const handleCloseRequestForm = () => {
     setShowRequestForm(false);
+    setSessionBeingRescheduled(null);
     resetFormState();
   };
 
-  const handleBookSession = (tutor: any) => {
+  const handleBookSession = (tutor: User) => {
     try {
-      // Create new session with default values
       const today = new Date();
       const tomorrow = new Date(today);
-      tomorrow.setDate(tomorrow.getDate() + 1); // Book for tomorrow by default
-      tomorrow.setHours(10, 0, 0, 0); // Set to 10:00 AM
+      tomorrow.setDate(tomorrow.getDate() + 1);
+      tomorrow.setHours(10, 0, 0, 0);
       
-      const newSession = {
+      const newSession: TutorSession = {
         id: `session-${Date.now()}`,
         studentId: currentUser.id,
         tutorId: tutor.id,
-        subject: tutor.subjects?.[0] || 'General', // Default to first subject
+        subject: tutor.subjects?.[0] || 'General',
         topic: 'General Discussion',
-        date: tomorrow, // Pass the Date object directly
-        duration: 60, // Default duration
-        status: 'scheduled',
+        date: tomorrow,
+        duration: 60,
+        status: 'requested',
         notes: ''
       };
       
-      // Add to sessions (in a real app, this would be an API call)
-      mockTutorSessions.push(newSession);
+      setSessions(prev => [...prev, newSession]);
       
       // Show notification
       setNotificationMessage(`Session booked with ${tutor.name}! Added to your sessions.`);
       setShowNotification(true);
       
-      // Hide notification after 3 seconds
-      setTimeout(() => {
-        setShowNotification(false);
-      }, 3000);
-      
-      // Switch to sessions tab
       setActiveTab('sessions');
     } catch (error) {
       console.error('Error booking session:', error);
@@ -104,40 +114,52 @@ export function EduBridge() {
         return;
       }
 
-      // Create a proper Date object from the date and time
-      const [hours, minutes] = sessionTime.split(':').map(Number);
-      const sessionDateTime = new Date(sessionDate);
-      sessionDateTime.setHours(hours, minutes, 0, 0);
-
-      // Validate date
-      if (isNaN(sessionDateTime.getTime())) {
-        setNotificationMessage('Invalid date or time format');
+      const sessionDateTime = new Date(`${sessionDate}T${sessionTime}`);
+      if (Number.isNaN(sessionDateTime.getTime()) || sessionDateTime <= new Date()) {
+        setNotificationMessage('Choose a valid future date and time.');
         setShowNotification(true);
         return;
       }
 
-      // Show request submitted notification
-      setNotificationMessage('Session request submitted successfully! The tutor will review and confirm your request.');
+      const tutor = selectedTutor ?? availableTutors.find(candidate =>
+        candidate.subjects?.includes(sessionSubject)
+      );
+      if (!tutor) {
+        setNotificationMessage('Choose a tutor who teaches this subject.');
+        setShowNotification(true);
+        return;
+      }
+
+      if (sessionBeingRescheduled) {
+        setSessions(prev => prev.map(session => session.id === sessionBeingRescheduled
+          ? { ...session, tutorId: tutor.id, subject: sessionSubject, topic: sessionTopic, date: sessionDateTime, status: 'scheduled' }
+          : session));
+        setNotificationMessage('Session rescheduled successfully.');
+      } else {
+        setSessions(prev => [...prev, {
+          id: `session-${Date.now()}`,
+          studentId: currentUser.id,
+          tutorId: tutor.id,
+          subject: sessionSubject,
+          topic: sessionTopic,
+          date: sessionDateTime,
+          duration: 60,
+          status: 'requested',
+          notes: '',
+        }]);
+        setNotificationMessage('Session request submitted. The tutor can review it in their dashboard.');
+      }
       setShowNotification(true);
-      
-      // Reset form and close modal
       handleCloseRequestForm();
-      
-      // Hide notification after 3 seconds
-      setTimeout(() => {
-        setShowNotification(false);
-      }, 3000);
-      
-      // Switch to sessions tab
       setActiveTab('sessions');
     } catch (error) {
       console.error('Error requesting session:', error);
-      setNotificationMessage('Error submitting request. Please try again.');
+      setNotificationMessage(error instanceof Error ? error.message : 'Error submitting request. Please try again.');
       setShowNotification(true);
     }
   };
 
-  const handleViewProfile = (tutor: any) => {
+  const handleViewProfile = (tutor: User) => {
     setSelectedTutor(tutor);
     setShowTutorProfile(true);
   };
@@ -147,6 +169,18 @@ export function EduBridge() {
     animate: { opacity: 1, y: 0 },
     transition: { duration: 0.3 }
   };
+
+  if (activeSession) {
+    return (
+      <TutoringSession
+        sessionId={activeSession.id}
+        studentId={activeSession.studentId}
+        subject={activeSession.subject}
+        type="video"
+        onEnd={() => setActiveSession(null)}
+      />
+    );
+  }
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
@@ -256,6 +290,25 @@ export function EduBridge() {
             <div className="space-y-4">
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                  Tutor
+                </label>
+                <select
+                  className="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-2 text-sm text-gray-900 dark:text-gray-100"
+                  value={selectedTutor?.id ?? ''}
+                  onChange={event => {
+                    const tutor = mockUsers.find(candidate => candidate.id === event.target.value);
+                    setSelectedTutor(tutor ?? null);
+                  }}
+                  required
+                >
+                  <option value="">Select Tutor</option>
+                  {mockUsers
+                    .filter(tutor => tutor.role === 'tutor' && (!sessionSubject || tutor.subjects?.includes(sessionSubject)))
+                    .map(tutor => <option key={tutor.id} value={tutor.id}>{tutor.name}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                   Date
                 </label>
                 <Input
@@ -286,7 +339,10 @@ export function EduBridge() {
                 <select
                   className="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-2 text-sm text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent"
                   value={sessionSubject}
-                  onChange={(e) => setSessionSubject(e.target.value)}
+                  onChange={(e) => {
+                    setSessionSubject(e.target.value);
+                    if (!selectedTutor?.subjects?.includes(e.target.value)) setSelectedTutor(null);
+                  }}
                   required
                 >
                   <option value="">Select Subject</option>
@@ -383,7 +439,7 @@ export function EduBridge() {
                   Session History
                 </h4>
                 <div className="space-y-3">
-                  {mockTutorSessions
+                  {sessions
                     .filter(session => session.tutorId === selectedTutor.id)
                     .slice(0, 3)
                     .map(session => (
@@ -452,8 +508,8 @@ export function EduBridge() {
           {userSessions.length > 0 ? (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {userSessions.map((session) => {
-                const tutor = mockUsers.find(u => u.id === session.tutorId)!;
-                const student = mockUsers.find(u => u.id === session.studentId)!;
+                const tutor = mockUsers.find(u => u.id === session.tutorId) ?? currentUser;
+                const student = mockUsers.find(u => u.id === session.studentId) ?? currentUser;
                 
                 return (
                   <motion.div
@@ -465,6 +521,16 @@ export function EduBridge() {
                       tutor={tutor} 
                       student={student} 
                       currentUserId={currentUser.id} 
+                      onJoin={() => setActiveSession(session)}
+                      onReschedule={() => {
+                        setSelectedTutor(tutor);
+                        setSessionBeingRescheduled(session.id);
+                        setSessionDate(new Date(session.date).toISOString().slice(0, 10));
+                        setSessionTime(new Date(session.date).toTimeString().slice(0, 5));
+                        setSessionSubject(session.subject);
+                        setSessionTopic(session.topic ?? '');
+                        setShowRequestForm(true);
+                      }}
                     />
                   </motion.div>
                 );

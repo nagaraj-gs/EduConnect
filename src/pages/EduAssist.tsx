@@ -1,38 +1,35 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Upload, FileText, Plus, Sparkles, Download, Copy, RefreshCw, BookOpen, RotateCw, Check, X } from 'lucide-react';
+import { Upload, FileText, Plus, Sparkles, Download, RotateCw, X } from 'lucide-react';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 import { Card, CardContent, CardHeader, CardTitle, CardFooter } from '../components/ui/Card';
 import { Badge } from '../components/ui/Badge';
-import { Notifications } from '../components/ui/Notifications';
-import { mockNotes as initialMockNotes, mockNoteSummaries as initialMockNoteSummaries, mockFlashcards } from '../data/mockData';
+import { postAI } from '../lib/ai';
+import { getNoteSummaries, getStudyNotes, saveNoteSummaries, saveStudyNotes } from '../lib/studyData';
+import { useAuth } from '../lib/auth';
 import { toast } from 'react-hot-toast';
 import type { Note, NoteSummary, Flashcard } from '../types';
 import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist';
-// import { GoogleGenerativeAI } from '@google/generative-ai';
 
 export function EduAssist() {
   const [activeTab, setActiveTab] = useState<'notes' | 'summaries' | 'flashcards' | 'recommender'>('notes');
   const [searchTerm, setSearchTerm] = useState('');
   const [processingNote, setProcessingNote] = useState(false);
-  const [copiedFlashcard, setCopiedFlashcard] = useState<string | null>(null);
-  const [noteSummaries, setNoteSummaries] = useState<NoteSummary[]>(initialMockNoteSummaries);
-  const [mockNotes, setMockNotes] = useState<Note[]>(initialMockNotes);
+  const [noteSummaries, setNoteSummaries] = useState<NoteSummary[]>(getNoteSummaries);
+  const [mockNotes, setMockNotes] = useState<Note[]>(getStudyNotes);
+  const user = useAuth(state => state.user);
+  const uploadInput = useRef<HTMLInputElement>(null);
   const [isLoading, setIsLoading] = useState(false);
-  const [aiSummary, setAiSummary] = useState<string[]>([]);
-  const [flashcards, setFlashcards] = useState<Flashcard[]>([]);
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [selectedNote, setSelectedNote] = useState<Note | null>(null);
   const [newNoteTitle, setNewNoteTitle] = useState('');
   const [newNoteContent, setNewNoteContent] = useState('');
   const [newNoteTags, setNewNoteTags] = useState('');
-  const [aiTopic, setAiTopic] = useState('');
-  const [aiGenerating, setAiGenerating] = useState(false);
   const [flashcardSubject, setFlashcardSubject] = useState('');
   const [flashcardNotes, setFlashcardNotes] = useState('');
   const [flashcardGenerating, setFlashcardGenerating] = useState(false);
-  const [generatedFlashcards, setGeneratedFlashcards] = useState<Flashcard[]>([]);
-  const [rawFlashcards, setRawFlashcards] = useState('');
+  const [processingNoteId, setProcessingNoteId] = useState<string | null>(null);
   const [aiNotesInput, setAiNotesInput] = useState('');
   const [aiSummaryLoading, setAiSummaryLoading] = useState(false);
   const [aiSummaryRaw, setAiSummaryRaw] = useState('');
@@ -42,17 +39,50 @@ export function EduAssist() {
   const [recGoal, setRecGoal] = useState('');
   const [recLoading, setRecLoading] = useState(false);
   const [recResults, setRecResults] = useState<{ title: string; description?: string; resourceLink?: string; referenceLink?: string }[]>([]);
+
+  useEffect(() => {
+    try {
+      saveStudyNotes(mockNotes);
+    } catch (error) {
+      console.error('Unable to save study notes:', error);
+      toast.error('Unable to save notes in this browser.');
+    }
+  }, [mockNotes]);
+
+  useEffect(() => {
+    try {
+      saveNoteSummaries(noteSummaries);
+    } catch (error) {
+      console.error('Unable to save note summaries:', error);
+      toast.error('Unable to save summaries in this browser.');
+    }
+  }, [noteSummaries]);
   
   // Filter notes based on search term
-  const filteredNotes = mockNotes.filter(
+  const filteredNotes = mockNotes.filter(note => note.userId === (user?.id ?? '1')).filter(
     note => 
       note.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
       note.content.toLowerCase().includes(searchTerm.toLowerCase()) ||
       note.tags.some(tag => tag.toLowerCase().includes(searchTerm.toLowerCase()))
   );
+
+  const filteredSummaries = noteSummaries.filter(summary => {
+    const note = mockNotes.find(item => item.id === summary.noteId);
+    return !searchTerm ||
+      summary.summary.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      summary.keyPoints.some(point => point.toLowerCase().includes(searchTerm.toLowerCase())) ||
+      note?.title.toLowerCase().includes(searchTerm.toLowerCase());
+  });
   
   // Get flashcards from all summaries
-  const flashcardsFromSummaries = noteSummaries.flatMap(summary => summary.flashcards || []);
+  const flashcardsFromSummaries = noteSummaries
+    .flatMap(summary => summary.flashcards || [])
+    .filter(card =>
+      !searchTerm ||
+      card.question.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      card.answer.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      card.tags.some(tag => tag.toLowerCase().includes(searchTerm.toLowerCase()))
+    );
   
   const fadeIn = {
     initial: { opacity: 0, y: 10 },
@@ -60,67 +90,42 @@ export function EduAssist() {
     transition: { duration: 0.3 }
   };
   
-  const handleProcessNote = async (noteId: string) => {
+  const handleProcessNote = async (note: Note) => {
     setProcessingNote(true);
+    setProcessingNoteId(note.id);
     setIsLoading(true);
     try {
-      const note = mockNotes.find(n => n.id === noteId);
-      if (!note) return;
-
-      // Simulate API delay
-      await new Promise(resolve => setTimeout(resolve, 1000));
-
-      // Create mock summary with flashcards
+      const [summaryResult, flashcardResult] = await Promise.all([
+        postAI<{ summary: string; keyPoints: string[] }>('summarize-notes', { notes: note.content }),
+        postAI<{ flashcards: Flashcard[] }>('generate-flashcards', {
+          subject: note.tags[0],
+          notes: note.content,
+        }),
+      ]);
       const newSummary: NoteSummary = {
         id: `summary-${Date.now()}`,
-        noteId,
-        summary: `This is a summary of ${note.title}. It contains the key concepts and main points from the original note.`,
-        keyPoints: [
-          'Key point 1 from the note',
-          'Key point 2 from the note',
-          'Key point 3 from the note',
-          'Key point 4 from the note'
-        ],
+        noteId: note.id,
+        summary: summaryResult.summary,
+        keyPoints: summaryResult.keyPoints || [],
         createdAt: new Date(),
-        flashcards: [
-          {
-            id: `flashcard-${Date.now()}-1`,
-            question: 'What is the main topic of this note?',
-            answer: note.title,
-            tags: ['AI Generated', 'Basic']
-          },
-          {
-            id: `flashcard-${Date.now()}-2`,
-            question: 'What are the key points covered?',
-            answer: 'The note covers multiple key points including concepts and examples.',
-            tags: ['AI Generated', 'Overview']
-          },
-          {
-            id: `flashcard-${Date.now()}-3`,
-            question: 'How can this information be applied?',
-            answer: 'This information can be applied in various contexts and situations.',
-            tags: ['AI Generated', 'Application']
-          }
-        ]
+        flashcards: flashcardResult.flashcards,
       };
 
-      // Add the new summary to the list
-      setNoteSummaries(prev => [...prev, newSummary]);
-      
-      // Show success message
+      setNoteSummaries(prev => [...prev.filter(summary => summary.noteId !== note.id), newSummary]);
       toast.success('Note processed successfully!');
     } catch (error) {
       console.error('Error processing note:', error);
-      toast.error('Failed to process note');
+      toast.error(error instanceof Error ? error.message : 'Failed to process note.');
     } finally {
       setProcessingNote(false);
+      setProcessingNoteId(null);
       setIsLoading(false);
     }
   };
 
   const handleFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    console.log('File upload triggered');
-    const file = event.target.files?.[0];
+    const input = event.currentTarget;
+    const file = input.files?.[0];
     if (!file) return;
 
     setIsLoading(true);
@@ -140,6 +145,7 @@ export function EduAssist() {
           }
           text = pdfText;
         } catch (pdfError) {
+          console.error('PDF text extraction failed:', pdfError);
           toast.error('Failed to extract text from PDF.');
           setIsLoading(false);
           return;
@@ -161,7 +167,7 @@ export function EduAssist() {
       // Create a new note
       const newNote: Note = {
         id: `note-${Date.now()}`,
-        userId: 'mock-user',
+        userId: user?.id ?? '1',
         title: file.name.replace(/\.[^/.]+$/, ''),
         content: text,
         tags: ['Uploaded'],
@@ -169,24 +175,16 @@ export function EduAssist() {
         updatedAt: new Date(),
       };
 
-      // Add the new note to the list
       setMockNotes(prev => [...prev, newNote]);
-      // Process the note automatically
-      await handleProcessNote(newNote.id);
+      await handleProcessNote(newNote);
       toast.success('File uploaded and processed successfully!');
     } catch (error) {
       console.error('Error uploading file:', error);
-      toast.error('Failed to upload file');
+      toast.error(error instanceof Error ? error.message : 'Failed to upload file.');
     } finally {
       setIsLoading(false);
+      input.value = '';
     }
-  };
-  
-  const copyFlashcard = (id: string) => {
-    setCopiedFlashcard(id);
-    setTimeout(() => {
-      setCopiedFlashcard(null);
-    }, 2000);
   };
 
   const handleCreateNote = () => {
@@ -197,7 +195,7 @@ export function EduAssist() {
     const tagsArray = newNoteTags.split(',').map(tag => tag.trim()).filter(Boolean);
     const newNote: Note = {
       id: `note-${Date.now()}`,
-      userId: 'mock-user',
+      userId: user?.id ?? '1',
       title: newNoteTitle,
       content: newNoteContent,
       tags: tagsArray.length ? tagsArray : ['General'],
@@ -212,37 +210,14 @@ export function EduAssist() {
     toast.success('Note created successfully!');
   };
 
-  const handleGenerateSummaryByTopic = async () => {
-    if (!aiTopic.trim()) {
-      toast.error('Please enter a topic');
-      return;
-    }
-    setAiGenerating(true);
-    try {
-      const response = await fetch('http://localhost:5000/api/summarize-notes', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ notes: aiTopic })
-      });
-      if (!response.ok) throw new Error('Failed to generate summary');
-      const data = await response.json();
-      setNoteSummaries(prev => [
-        ...prev,
-        {
-          id: `ai-summary-${Date.now()}`,
-          noteId: `ai-topic-${aiTopic}`,
-          summary: data.summary,
-          keyPoints: data.keyPoints || [],
-          flashcards: [],
-          createdAt: new Date()
-        }
-      ]);
-      toast.success('AI summary generated!');
-    } catch (err) {
-      toast.error('Failed to generate summary.');
-    } finally {
-      setAiGenerating(false);
-    }
+  const downloadNote = (note: Note) => {
+    const file = new Blob([`${note.title}\n\n${note.content}`], { type: 'text/plain' });
+    const url = URL.createObjectURL(file);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${note.title.replace(/[^a-z0-9-_]+/gi, '-') || 'study-note'}.txt`;
+    link.click();
+    URL.revokeObjectURL(url);
   };
 
   const handleGenerateFlashcards = async () => {
@@ -252,33 +227,22 @@ export function EduAssist() {
     }
     setFlashcardGenerating(true);
     try {
-      const { GoogleGenerativeAI } = await import('@google/generative-ai');
-      const genAI = new GoogleGenerativeAI('AIzaSyBif5c4kQOeJKpo-aRNQva86h1ldss_ggE');
-      const model = genAI.getGenerativeModel({ model: 'gemini-2.0-flash' });
-      const prompt = `\n        Convert the following notes into 5 optimized Q&A flashcards.\n\n        - Focus on key concepts, definitions, and facts.\n        - Format each flashcard as:\n          Q: [Question]\n          A: [Answer]\n        - Make questions clear and answers precise.\n        - Each Q&A should be 2-3 sentences maximum.\n        ${flashcardSubject ? 'Subject: ' + flashcardSubject : ''}\n\n        Notes:\n        ${flashcardNotes}\n      `;
-      const result = await model.generateContent(prompt);
-      const response = await result.response;
-      const text = response.text();
-      setRawFlashcards(text);
-      // Parse the raw output into flashcard objects
-      const flashcardRegex = /Q:\s*(.+?)\nA:\s*(.+?)(?=\nQ:|$)/gs;
-      const parsedFlashcards: Flashcard[] = [];
-      let match;
-      let idx = 1;
-      while ((match = flashcardRegex.exec(text)) !== null) {
-        parsedFlashcards.push({
-          id: `ai-flashcard-${Date.now()}-${idx}`,
-          question: match[1].trim(),
-          answer: match[2].trim(),
-          tags: ['AI Generated']
-        });
-        idx++;
-      }
-      setGeneratedFlashcards(parsedFlashcards);
-      setFlashcards(prev => [...prev, ...parsedFlashcards]);
+      const result = await postAI<{ flashcards: Flashcard[] }>('generate-flashcards', {
+        subject: flashcardSubject,
+        notes: flashcardNotes,
+      });
+      setNoteSummaries(prev => [...prev, {
+        id: `flashcards-${Date.now()}`,
+        noteId: `manual-flashcards-${Date.now()}`,
+        summary: `Flashcards generated${flashcardSubject ? ` for ${flashcardSubject}` : ''}.`,
+        keyPoints: [],
+        flashcards: result.flashcards,
+        createdAt: new Date(),
+      }]);
       toast.success('Flashcards generated and saved!');
-    } catch (err) {
-      toast.error('Failed to generate flashcards.');
+    } catch (error) {
+      console.error('Flashcard generation failed:', error);
+      toast.error(error instanceof Error ? error.message : 'Failed to generate flashcards.');
     } finally {
       setFlashcardGenerating(false);
     }
@@ -321,42 +285,40 @@ export function EduAssist() {
           setAiSummaryLoading(false);
           return;
         }
-      } catch {
+      } catch (error) {
+        console.error('PDF text extraction failed:', error);
         toast.error('Failed to extract text from PDF.');
         setAiSummaryLoading(false);
         return;
       }
-    } else if (aiNotesInput) {
-      textToSummarize = aiNotesInput;
+    } else if (aiNotesInput.trim()) {
+      textToSummarize = aiNotesInput.trim();
     } else {
       toast.error('Please provide notes or upload a PDF.');
       return;
     }
     setAiSummaryLoading(true);
     try {
-      const { GoogleGenerativeAI } = await import('@google/generative-ai');
-      const genAI = new GoogleGenerativeAI('AIzaSyBif5c4kQOeJKpo-aRNQva86h1ldss_ggE');
-      const model = genAI.getGenerativeModel({ model: 'gemini-2.0-flash' });
-      const prompt = `Summarize the following notes:\n\n${textToSummarize}`;
-      const result = await model.generateContent(prompt);
-      const response = await result.response;
-      const text = response.text();
-      setAiSummaryRaw(text);
-      // Save the generated summary to noteSummaries
+      const result = await postAI<{ summary: string; keyPoints: string[] }>('summarize-notes', {
+        notes: textToSummarize,
+      });
+      setAiSummaryRaw(result.summary);
+      const summaryId = `ai-summary-${Date.now()}`;
       setNoteSummaries(prev => [
         ...prev,
         {
-          id: `ai-summary-${Date.now()}`,
-          noteId: `ai-summary-${Date.now()}`,
-          summary: text,
-          keyPoints: [],
+          id: summaryId,
+          noteId: summaryId,
+          summary: result.summary,
+          keyPoints: result.keyPoints || [],
           flashcards: [],
           createdAt: new Date()
         }
       ]);
       toast.success('Summary generated and saved!');
-    } catch (err) {
-      toast.error('Failed to generate summary.');
+    } catch (error) {
+      console.error('Summary generation failed:', error);
+      toast.error(error instanceof Error ? error.message : 'Failed to generate summary.');
     } finally {
       setAiSummaryLoading(false);
     }
@@ -370,27 +332,15 @@ export function EduAssist() {
     setRecLoading(true);
     setRecResults([]);
     try {
-      const { GoogleGenerativeAI } = await import('@google/generative-ai');
-      const genAI = new GoogleGenerativeAI('AIzaSyBif5c4kQOeJKpo-aRNQva86h1ldss_ggE');
-      const model = genAI.getGenerativeModel({ model: 'gemini-2.0-flash' });
-      const prompt = `Suggest 3 useful learning resources (videos, articles, mind maps) for a ${recLevel} student in ${recSubject} trying to achieve the goal: ${recGoal}. For each resource, provide:\n- title\n- description (1-2 sentences about the resource)\n- resourceLink (direct URL)\n- referenceLink (URL for further reading or source, if available)\nReturn ONLY a JSON array like this: [{\"title\":\"...\",\"description\":\"...\",\"resourceLink\":\"...\",\"referenceLink\":\"...\"}, ...]`;
-      const result = await model.generateContent(prompt);
-      const response = await result.response;
-      let text = response.text();
-      // Extract JSON from response
-      const jsonMatch = text.match(/\[.*\]/s);
-      let resources = [];
-      if (jsonMatch) {
-        try {
-          resources = JSON.parse(jsonMatch[0]);
-        } catch {
-          resources = [];
-        }
-      }
-      setRecResults(resources as { title: string; description?: string; resourceLink?: string; referenceLink?: string }[]);
+      const result = await postAI<{ resources: { title: string; description?: string; resourceLink?: string; referenceLink?: string }[] }>(
+        'recommendations',
+        { subject: recSubject, level: recLevel, goal: recGoal },
+      );
+      setRecResults(result.resources);
       toast.success('Recommendations generated!');
-    } catch (err) {
-      toast.error('Failed to get recommendations.');
+    } catch (error) {
+      console.error('Recommendations failed:', error);
+      toast.error(error instanceof Error ? error.message : 'Failed to get recommendations.');
       setRecResults([]);
     } finally {
       setRecLoading(false);
@@ -467,6 +417,14 @@ export function EduAssist() {
               <path fillRule="evenodd" d="M8 4a4 4 0 100 8 4 4 0 000-8zM2 8a6 6 0 1110.89 3.476l4.817 4.817a1 1 0 01-1.414 1.414l-4.816-4.816A6 6 0 012 8z" clipRule="evenodd" />
             </svg>
           </div>
+
+          <input
+            ref={uploadInput}
+            type="file"
+            accept=".txt,.pdf,text/plain,application/pdf"
+            onChange={handleFileUpload}
+            className="hidden"
+          />
           <Input
             type="text"
             placeholder="Search notes, summaries, and flashcards..."
@@ -488,6 +446,16 @@ export function EduAssist() {
           animate={{ opacity: 1 }}
           transition={{ duration: 0.3 }}
         >
+          <div className="flex flex-wrap justify-end gap-3 mb-5">
+            <Button variant="outline" onClick={() => uploadInput.current?.click()}>
+              <Upload className="h-4 w-4 mr-2" />
+              Upload Notes
+            </Button>
+            <Button variant="primary" onClick={() => setShowCreateModal(true)}>
+              <Plus className="h-4 w-4 mr-2" />
+              Create Note
+            </Button>
+          </div>
           {filteredNotes.length > 0 ? (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {filteredNotes.map((note) => (
@@ -504,16 +472,16 @@ export function EduAssist() {
                             variant="ghost" 
                             size="sm" 
                             className="h-8 w-8 p-0" 
-                                onClick={() => handleProcessNote(note.id)}
+                            onClick={() => handleProcessNote(note)}
                             disabled={processingNote}
                           >
-                            {processingNote ? (
+                            {processingNoteId === note.id ? (
                               <RotateCw className="h-4 w-4 animate-spin" />
                             ) : (
                               <Sparkles className="h-4 w-4 text-success-500" />
                             )}
                           </Button>
-                          <Button variant="ghost" size="sm" className="h-8 w-8 p-0">
+                          <Button variant="ghost" size="sm" className="h-8 w-8 p-0" onClick={() => downloadNote(note)}>
                             <Download className="h-4 w-4" />
                           </Button>
                         </div>
@@ -538,7 +506,7 @@ export function EduAssist() {
                           Created: {new Date(note.createdAt).toLocaleDateString()}
                         </div>
                         
-                        <Button variant="outline" size="sm">
+                        <Button variant="outline" size="sm" onClick={() => setSelectedNote(note)}>
                           <FileText className="h-4 w-4 mr-2" />
                           Open
                         </Button>
@@ -558,7 +526,7 @@ export function EduAssist() {
                 You don't have any notes yet. Upload a file or create a new note to get started.
               </p>
               <div className="flex flex-col sm:flex-row justify-center gap-4">
-                <Button variant="primary">
+                <Button variant="primary" onClick={() => uploadInput.current?.click()}>
                   <Upload className="h-4 w-4 mr-2" />
                   Upload Files
                 </Button>
@@ -579,6 +547,26 @@ export function EduAssist() {
           animate={{ opacity: 1 }}
           transition={{ duration: 0.3 }}
         >
+          <div className="space-y-4 mb-6">
+            {filteredSummaries.map(summary => (
+              <Card key={summary.id}>
+                <CardHeader>
+                  <CardTitle>{mockNotes.find(note => note.id === summary.noteId)?.title || 'Generated Summary'}</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <p className="whitespace-pre-wrap">{summary.summary}</p>
+                  {summary.keyPoints.length > 0 && (
+                    <ul className="list-disc pl-5 mt-3 space-y-1">
+                      {summary.keyPoints.map((point, index) => <li key={`${summary.id}-${index}`}>{point}</li>)}
+                    </ul>
+                  )}
+                </CardContent>
+              </Card>
+            ))}
+            {filteredSummaries.length === 0 && (
+              <p className="text-center text-gray-500 py-6">No summaries match your search yet.</p>
+            )}
+          </div>
           <div className="mb-6 flex flex-col md:flex-row gap-2 items-center">
             <textarea
               className="w-full md:w-1/2 rounded border border-gray-300 dark:border-gray-700 p-2 min-h-[60px] bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
@@ -634,9 +622,9 @@ export function EduAssist() {
               {flashcardGenerating ? 'Generating...' : 'Generate Flashcards'}
               </Button>
           </div>
-          {generatedFlashcards.length > 0 && (
+          {flashcardsFromSummaries.length > 0 && (
             <div className="mb-8 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {generatedFlashcards.map((flashcard) => (
+              {flashcardsFromSummaries.map((flashcard) => (
                 <motion.div key={flashcard.id} {...fadeIn}>
                   <Card className="h-full">
                     <CardContent className="p-6">
@@ -661,13 +649,8 @@ export function EduAssist() {
               ))}
             </div>
           )}
-          {rawFlashcards && (
-            <Card className="mb-6">
-              <CardContent>
-                <h4 className="text-md font-semibold mb-2">Raw Gemini Flashcards Output</h4>
-                <pre className="whitespace-pre-wrap text-sm text-gray-800 dark:text-gray-200">{rawFlashcards}</pre>
-              </CardContent>
-            </Card>
+          {flashcardsFromSummaries.length === 0 && (
+            <p className="text-center text-gray-500 py-6">No flashcards match your search yet.</p>
           )}
         </motion.div>
           )}
@@ -799,6 +782,39 @@ export function EduAssist() {
               </Button>
               <Button variant="primary" onClick={handleCreateNote}>
                 Create
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {selectedNote && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-2xl rounded-lg bg-white dark:bg-gray-900 p-6 shadow-xl">
+            <div className="flex items-start justify-between gap-4 mb-4">
+              <h2 className="text-xl font-bold text-gray-900 dark:text-white">{selectedNote.title}</h2>
+              <Button variant="ghost" size="sm" onClick={() => setSelectedNote(null)} aria-label="Close note">
+                <X className="h-5 w-5" />
+              </Button>
+            </div>
+            <p className="whitespace-pre-wrap max-h-[60vh] overflow-y-auto text-gray-700 dark:text-gray-300">
+              {selectedNote.content}
+            </p>
+            <div className="flex flex-wrap gap-2 mt-4">
+              {selectedNote.tags.map(tag => <Badge key={tag} variant="success" size="sm">{tag}</Badge>)}
+            </div>
+            <div className="flex justify-end gap-2 mt-6">
+              <Button variant="outline" onClick={() => downloadNote(selectedNote)}>
+                <Download className="h-4 w-4 mr-2" />
+                Download
+              </Button>
+              <Button variant="primary" onClick={() => {
+                const note = selectedNote;
+                setSelectedNote(null);
+                void handleProcessNote(note);
+              }}>
+                <Sparkles className="h-4 w-4 mr-2" />
+                Summarize
               </Button>
             </div>
           </div>

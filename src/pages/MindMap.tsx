@@ -1,12 +1,16 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Plus, Save, Download, Share, Trash, Search, Pencil, Eye, EyeOff, Lock, Unlock, Network, Circle } from 'lucide-react';
+import { Plus, Save, Download, Share, Search, Pencil, Eye, EyeOff, Lock, Unlock, Network, Circle } from 'lucide-react';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
 import { Avatar } from '../components/ui/Avatar';
-import { mockMindMaps, mockUsers } from '../data/mockData';
+import { mockUsers } from '../data/mockData';
 import { Badge } from '../components/ui/Badge';
+import { postAI } from '../lib/ai';
+import type { MindMap as MindMapModel, MindMapNode } from '../types';
+import { toast } from 'react-hot-toast';
+import { getMindMaps, saveMindMaps } from '../lib/studyData';
 
 // Helper function for YouTube embed URLs
 function getYouTubeEmbedUrl(url: string) {
@@ -26,10 +30,11 @@ export function MindMap() {
   // Current user - in a real app would come from auth context
   const currentUser = mockUsers[0]; // Alex (student)
   
+  const [maps, setMaps] = useState<MindMapModel[]>(getMindMaps);
   const [activeMap, setActiveMap] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [view, setView] = useState('list'); // 'list' or 'editor'
-  const [currentEditingMap, setCurrentEditingMap] = useState<any>(null);
+  const [currentEditingMap, setCurrentEditingMap] = useState<MindMapModel | null>(null);
   const [selectedNodes, setSelectedNodes] = useState<string[]>([]);
   const [editingNodeId, setEditingNodeId] = useState<string | null>(null);
   const [editingNodeLabel, setEditingNodeLabel] = useState<string>('');
@@ -46,6 +51,15 @@ export function MindMap() {
   const [loadingMindmap, setLoadingMindmap] = useState(false);
   const [errorMindmap, setErrorMindmap] = useState('');
   const [addToMapSuccess, setAddToMapSuccess] = useState(false);
+
+  useEffect(() => {
+    try {
+      saveMindMaps(maps);
+    } catch (error) {
+      console.error('Unable to save mind maps:', error);
+      toast.error('Unable to save mind maps in this browser.');
+    }
+  }, [maps]);
   
   // Generate full mind map from AI
   const [fullMindMapLoading, setFullMindMapLoading] = useState(false);
@@ -72,7 +86,7 @@ export function MindMap() {
   };
   
   // Filter mind maps based on search term
-  const filteredMaps = mockMindMaps.filter(
+  const filteredMaps = maps.filter(
     map => 
       map.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
       map.description?.toLowerCase().includes(searchTerm.toLowerCase())
@@ -80,12 +94,12 @@ export function MindMap() {
   
   // Get the selected mind map
   const selectedMap = activeMap 
-    ? mockMindMaps.find(map => map.id === activeMap) 
+    ? maps.find(map => map.id === activeMap)
     : null;
 
   // Set active map and switch to editor view
   const selectMapForEditing = (mapId: string) => {
-    const mapToEdit = mockMindMaps.find(map => map.id === mapId);
+    const mapToEdit = maps.find(map => map.id === mapId);
     if (mapToEdit) {
       setActiveMap(mapId);
       setCurrentEditingMap(mapToEdit);
@@ -103,7 +117,7 @@ export function MindMap() {
       id: `node-${Date.now()}`,
       label: 'New Node',
       position: { x, y },
-      type: 'custom', // Use a generic type for custom nodes
+      type: 'custom' as const,
       shape: selectedShape,
       color: selectedColor,
     };
@@ -123,7 +137,7 @@ export function MindMap() {
 
     // Prevent creating duplicate edges or edges from a node to itself
     const edgeExists = currentEditingMap.edges.some(
-      (edge: any) =>
+      edge =>
         (edge.source === sourceId && edge.target === targetId) ||
         (edge.source === targetId && edge.target === sourceId) ||
         sourceId === targetId
@@ -164,39 +178,54 @@ export function MindMap() {
       updatedAt: new Date(),
     };
 
-    // Find index of the map in mock data or -1 if new
-    const existingMapIndex = mockMindMaps.findIndex(map => map.id === updatedMap.id);
-
-    if (existingMapIndex > -1) {
-      // Update existing map
-      console.log('Updating existing map at index:', existingMapIndex, 'with data:', updatedMap);
-      mockMindMaps[existingMapIndex] = updatedMap;
-    } else {
-      // Add as a new map
-      console.log('Adding new map with data:', updatedMap);
-      mockMindMaps.push(updatedMap);
-    }
-
-    setCurrentEditingMap(updatedMap); // Update the editing map state
-    // Optionally, provide user feedback (e.g., notification)
-    console.log('Mind map saved:', updatedMap.title);
-    console.log('Mind map state after save:', currentEditingMap); // Log state after potential update
-    console.log('mockMindMaps array after save:', mockMindMaps); // Log the mock data array
-    setView('list'); // Switch back to list view after saving
-    // You might want to add a success notification here as well
+    setMaps(prev => prev.some(map => map.id === updatedMap.id)
+      ? prev.map(map => map.id === updatedMap.id ? updatedMap : map)
+      : [...prev, updatedMap]);
+    setCurrentEditingMap(updatedMap);
+    setActiveMap(updatedMap.id);
+    setView('list');
+    toast.success('Mind map saved.');
   };
 
   // Save node label after editing
   const saveNodeLabel = (nodeId: string, newLabel: string) => {
-    setCurrentEditingMap((prevMap: any) => ({
+    setCurrentEditingMap(prevMap => prevMap ? ({
       ...prevMap,
-      nodes: prevMap.nodes.map((node: any) => 
+      nodes: prevMap.nodes.map(node =>
         node.id === nodeId ? { ...node, label: newLabel } : node
       ),
       updatedAt: new Date(),
-    }));
+    }) : prevMap);
     setEditingNodeId(null);
     setEditingNodeLabel('');
+  };
+
+  const handleShareMap = async (map: MindMapModel) => {
+    const shareText = JSON.stringify(map, null, 2);
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: map.title, text: shareText });
+      } else if (navigator.clipboard) {
+        await navigator.clipboard.writeText(shareText);
+        toast.success('Mind map copied to clipboard.');
+      } else {
+        throw new Error('Sharing is not supported in this browser.');
+      }
+    } catch (error) {
+      if (error instanceof Error && error.name === 'AbortError') return;
+      console.error('Unable to share mind map:', error);
+      toast.error(error instanceof Error ? error.message : 'Unable to share mind map.');
+    }
+  };
+
+  const handleExportMap = (map: MindMapModel) => {
+    const file = new Blob([JSON.stringify(map, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(file);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${map.title.replace(/[^a-z0-9-_]+/gi, '-') || 'mind-map'}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
   };
 
   // Handler for generating mind map node with media
@@ -209,16 +238,13 @@ export function MindMap() {
     }
     setLoadingMindmap(true);
     try {
-      const res = await fetch('http://localhost:5000/api/generate-mindmap-node', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ nodeTopic, description: nodeDescription })
+      const data = await postAI<{ summary: string; keyPoints: string[] }>('generate-mindmap-node', {
+        nodeTopic,
+        description: nodeDescription,
       });
-      if (!res.ok) throw new Error('Failed to generate mind map node');
-      const data = await res.json();
       setMindmapResult(data);
-    } catch (err) {
-      setErrorMindmap('Failed to generate mind map node.');
+    } catch (error) {
+      setErrorMindmap(error instanceof Error ? error.message : 'Failed to generate mind map node.');
     } finally {
       setLoadingMindmap(false);
     }
@@ -231,7 +257,7 @@ export function MindMap() {
       id: `node-${Date.now()}`,
       label: nodeTopic,
       position: { x: 200, y: 200 }, // Default position, could be improved
-      type: 'custom',
+      type: 'custom' as const,
       shape: selectedShape,
       color: selectedColor,
       summary: mindmapResult.summary,
@@ -253,30 +279,31 @@ export function MindMap() {
     setFullMindMapError('');
     setFullMindMapLoading(true);
     try {
-      const res = await fetch('http://localhost:5000/api/generate-full-mindmap', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ nodeTopic, description: nodeDescription, mediaUrl })
-      });
-      if (!res.ok) throw new Error('Failed to generate full mind map');
-      const data = await res.json();
+      const data = await postAI<{
+        nodes: Array<Pick<MindMapNode, 'id' | 'label'> & Partial<MindMapNode>>;
+        edges: Array<{ source: string; target: string; label?: string }>;
+      }>('generate-full-mindmap', { nodeTopic, description: nodeDescription, mediaUrl });
       if (!data || !data.nodes || !data.edges) throw new Error('Invalid mind map structure');
-      // Set as the current editing map (in editor view)
       setCurrentEditingMap({
         id: `map-${Date.now()}`,
         title: nodeTopic,
         description: nodeDescription,
         ownerId: currentUser.id,
         collaborators: [],
-        nodes: data.nodes,
-        edges: data.edges,
+        nodes: data.nodes.map((node, index) => ({
+          ...node,
+          id: node.id || `node-${index + 1}`,
+          position: node.position || { x: 200 + (index % 3) * 150, y: 120 + Math.floor(index / 3) * 100 },
+          type: node.type || (index === 0 ? 'main' : 'sub'),
+        })),
+        edges: data.edges.map((edge, index) => ({ ...edge, id: `edge-${index + 1}` })),
         createdAt: new Date(),
         updatedAt: new Date(),
         isPublic: false
       });
       setView('editor');
-    } catch (err) {
-      setFullMindMapError('Failed to generate full mind map.');
+    } catch (error) {
+      setFullMindMapError(error instanceof Error ? error.message : 'Failed to generate full mind map.');
     } finally {
       setFullMindMapLoading(false);
     }
@@ -515,11 +542,11 @@ export function MindMap() {
                           <Pencil className="h-4 w-4 mr-1" />
                           Edit
                         </Button>
-                        <Button variant="outline" size="sm" onClick={() => console.log('Share clicked for map:', selectedMap.id)}>
+                        <Button variant="outline" size="sm" onClick={() => void handleShareMap(selectedMap)}>
                           <Share className="h-4 w-4 mr-1" />
                           Share
                         </Button>
-                        <Button variant="outline" size="sm" onClick={() => console.log('Export clicked for map:', selectedMap.id)}>
+                        <Button variant="outline" size="sm" onClick={() => handleExportMap(selectedMap)}>
                           <Download className="h-4 w-4 mr-1" />
                           Export
                         </Button>
@@ -808,7 +835,7 @@ export function MindMap() {
                {/* Whiteboard/Canvas implementation will go here */}
                <p className="text-gray-600 dark:text-gray-400 text-sm">Click on the canvas to add a node, or use the tools sidebar.</p>
                {/* Render manually created nodes and edges here */}
-               {currentEditingMap?.nodes.map((node: any) => (
+               {currentEditingMap?.nodes.map((node) => (
                  <div
                    key={node.id}
                    style={{ position: 'absolute', left: node.position.x, top: node.position.y, transform: 'translate(-50%, -50%)' }}
@@ -852,9 +879,9 @@ export function MindMap() {
                ))}
                {/* Basic Edge Rendering Placeholder */}
                {/* This would require SVG lines based on node positions, which is complex without a library */}
-               {currentEditingMap?.edges.map((edge: any) => {
-                 const sourceNode = currentEditingMap.nodes.find((n: any) => n.id === edge.source);
-                 const targetNode = currentEditingMap.nodes.find((n: any) => n.id === edge.target);
+               {currentEditingMap?.edges.map((edge) => {
+                 const sourceNode = currentEditingMap.nodes.find(node => node.id === edge.source);
+                 const targetNode = currentEditingMap.nodes.find(node => node.id === edge.target);
                  
                  if (!sourceNode || !targetNode) return null; // Don't render invalid edges
 
@@ -881,7 +908,9 @@ export function MindMap() {
                     <Save className="h-4 w-4" />
                      Save
                   </Button>
-                 <Button variant="outline" size="sm">
+                 <Button variant="outline" size="sm" onClick={() => {
+                   if (currentEditingMap) void handleShareMap(currentEditingMap);
+                 }}>
                     <Share className="h-4 w-4 mr-1" />
                     Share
                  </Button>

@@ -27,7 +27,8 @@ export interface TutorSession {
   subject: string;
   date: Date;
   duration: number; // in minutes
-  status: 'scheduled' | 'completed' | 'cancelled';
+  status: 'requested' | 'scheduled' | 'completed' | 'cancelled';
+  topic?: string;
   notes?: string;
   rating?: number;
 }
@@ -58,9 +59,14 @@ export interface MindMapNode {
   id: string;
   label: string;
   position: { x: number; y: number };
-  type: 'main' | 'sub' | 'leaf';
+  type: 'main' | 'sub' | 'leaf' | 'custom';
   color?: string;
+  shape?: string;
   notes?: string;
+  summary?: string;
+  keyPoints?: string[];
+  mediaType?: string;
+  mediaUrl?: string;
 }
 
 export interface MindMapEdge {
@@ -122,7 +128,7 @@ export interface Flashcard {
   tags: string[];
 }
 
-export type ModuleType = 'edubridge' | 'mindmap' | 'studybuddy' | 'eduassist';
+export type ModuleType = 'edubridge' | 'mindmap' | 'studybuddy' | 'eduassist' | 'wellness';
 
 export interface Module {
   id: ModuleType;

@@ -5,6 +5,7 @@ import { Input } from './ui/Input';
 import { Select } from './ui/Select';
 import { Textarea } from './ui/Textarea';
 import { Slider } from './ui/Slider';
+import { postAI } from '../lib/ai';
 
 // Define subjects by board/department
 const schoolBoards = ["State Board", "CBSE"];
@@ -48,6 +49,7 @@ export function StudyPlanner() {
   const [availableHours, setAvailableHours] = useState(3);
   const [daysPerWeek, setDaysPerWeek] = useState(5);
   const [studyPlan, setStudyPlan] = useState<string>('');
+  const [error, setError] = useState('');
 
   // Update subjects list when board or department changes
   const handleBoardTypeChange = (value: 'School' | 'Engineering') => {
@@ -105,15 +107,12 @@ export function StudyPlanner() {
     `;
 
     try {
-      const { GoogleGenerativeAI } = await import('@google/generative-ai');
-      const genAI = new GoogleGenerativeAI('AIzaSyBif5c4kQOeJKpo-aRNQva86h1ldss_ggE');
-      const model = genAI.getGenerativeModel({ model: 'gemini-2.0-flash' });
-      const result = await model.generateContent(prompt);
-      const response = await result.response;
-      setStudyPlan(response.text());
+      const result = await postAI<{ plan: string }>('study-plan', { prompt });
+      setStudyPlan(result.plan);
+      setError('');
     } catch (error) {
       console.error('Error generating study plan:', error);
-      alert('Failed to generate study plan. Please try again.');
+      setError(error instanceof Error ? error.message : 'Failed to generate study plan.');
     }
   };
 
@@ -129,7 +128,11 @@ export function StudyPlanner() {
               <label className="block text-sm font-medium mb-2">Education Type</label>
               <Select
                 value={boardType}
-                onValueChange={handleBoardTypeChange}
+                onValueChange={(value) => {
+                  if (typeof value === 'string' && (value === 'School' || value === 'Engineering')) {
+                    handleBoardTypeChange(value);
+                  }
+                }}
                 options={[
                   { value: 'School', label: 'School' },
                   { value: 'Engineering', label: 'Engineering' }
@@ -142,7 +145,9 @@ export function StudyPlanner() {
                 <label className="block text-sm font-medium mb-2">School Board</label>
                 <Select
                   value={selectedBoard}
-                  onValueChange={handleBoardChange}
+                  onValueChange={(value) => {
+                    if (typeof value === 'string') handleBoardChange(value);
+                  }}
                   options={schoolBoards.map(board => ({ value: board, label: board }))}
                 />
               </div>
@@ -151,7 +156,9 @@ export function StudyPlanner() {
                 <label className="block text-sm font-medium mb-2">Engineering Department</label>
                 <Select
                   value={selectedDepartment}
-                  onValueChange={handleDepartmentChange}
+                  onValueChange={(value) => {
+                    if (typeof value === 'string') handleDepartmentChange(value);
+                  }}
                   options={Object.keys(engineeringDepartments).map(dept => ({ value: dept, label: dept }))}
                 />
               </div>
@@ -162,7 +169,9 @@ export function StudyPlanner() {
             <label className="block text-sm font-medium mb-2">Select Subjects</label>
             <Select
               value={selectedSubjects}
-              onValueChange={handleSubjectChange}
+              onValueChange={(value) => {
+                if (Array.isArray(value)) handleSubjectChange(value);
+              }}
               options={subjectsList.map(subject => ({ value: subject, label: subject }))}
               multiple
               disabled={subjectsList.length === 0}
@@ -216,6 +225,8 @@ export function StudyPlanner() {
           <Button onClick={generateStudyPlan} className="w-full">
             Generate Study Plan
           </Button>
+
+          {error && <p className="text-sm text-red-600" role="alert">{error}</p>}
 
           {studyPlan && (
             <div className="mt-6 p-4 bg-gray-50 rounded-lg">
